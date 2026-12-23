@@ -6,7 +6,7 @@ auf dem Homescreen installieren und funktioniert offline.
 
 Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 
-- **Veröffentlichen:** GitHub → Settings → Pages → *Deploy from a branch* → `main`, Ordner `/docs`.
+- **Veröffentlichen:** GitHub Pages aus `main`, Ordner `/ (root)`. `index.html` leitet zur App in `docs/` weiter.
 - **Lokal starten:** `npm start`, dann <http://localhost:8080>. Mit `?demo` gibt es Beispieldaten.
 - **Tests:** `npm test` (Node 22, keine Abhängigkeiten).
 
