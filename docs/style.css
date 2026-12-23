@@ -40,6 +40,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .gear { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; }
 .gear svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .gear[data-on] { color: var(--accent); }
+.sync { white-space: nowrap; }
+.sync.done::before { content: "Abgeglichen "; }
+@media (max-width: 480px) { .sync.done::before { content: "✓ "; } }
 .sync.err { color: var(--bad); font-weight: 600; }
 
 main { max-width: 1040px; margin: auto; padding: 0 16px; display: grid; gap: 14px; }

@@ -627,8 +627,12 @@ function renderSync() {
   b.classList.toggle('err', !!(st.error || st.photoError) && !st.busy);
   const info = $('#photosync');
   if (info && info.textContent !== photoSyncText(st)) info.textContent = photoSyncText(st);
-  b.textContent = st.photosLeft && !st.error ? `Fotos: noch ${st.photosLeft}` : st.busy ? 'Gleicht ab …' : st.error ? 'Nicht abgeglichen' : st.photoError ? 'Fotos unvollständig'
+  const text = st.photosLeft && !st.error ? `Fotos: noch ${st.photosLeft}` : st.busy ? 'Gleicht ab …' : st.error ? 'Nicht abgeglichen' : st.photoError ? 'Fotos unvollständig'
     : st.at ? `Abgeglichen ${st.at.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}` : 'Abgleichen';
+  // Am Handy zeigt die Kopfzeile nur „✓ 22:20“, damit der Beckenname Platz hat
+  b.textContent = text.replace(/^Abgeglichen /, '');
+  b.classList.toggle('done', b.textContent !== text);
+  b.setAttribute('aria-label', text);
 }
 
 // --- Darstellung ------------------------------------------------------
