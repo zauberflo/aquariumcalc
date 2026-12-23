@@ -211,6 +211,14 @@ dialog h2 { font-size: 1.25rem; }
   dialog { margin: auto; border-radius: 24px; }
   .toast { bottom: calc(28px + env(safe-area-inset-bottom)); }
 }
+/* Navigation in der seitlichen Systemleiste (iPhone Duo), unterhalb von Uhr und Akku */
+.probe { position: fixed; inset: 0; visibility: hidden; pointer-events: none; padding: 0 var(--right) 0 var(--left); }
+[data-rail] body { padding: 0 var(--right) calc(24px + env(safe-area-inset-bottom)) var(--left); }
+[data-rail] .nav { inset: 0 0 0 auto; width: var(--right); grid-template-columns: 1fr; align-content: space-evenly; gap: 0;
+  border: 0; background: var(--bg); padding: 160px 4px calc(6px + env(safe-area-inset-bottom)); }
+[data-rail=left] .nav { inset: 0 auto 0 0; width: var(--left); }
+[data-rail] .nav .add { order: 0; width: 58px; height: 54px; } [data-rail] .nav .add span { display: none; }
+[data-rail] .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] { animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
