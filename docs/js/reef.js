@@ -10,6 +10,7 @@ export const EXTRA = {
   no3: { name: 'Nitrat', unit: 'mg/l', digits: 2, step: 0.5, range: [1, 10], limits: [0, 100] },
   po4: { name: 'Phosphat', unit: 'mg/l', digits: 3, step: 0.01, range: [0.02, 0.1], limits: [0, 2] },
   ph: { name: 'pH', unit: '', digits: 2, step: 0.1, range: [7.9, 8.4], limits: [7, 9] },
+  orp: { name: 'Redox', unit: 'mV', digits: 0, step: 10, range: [300, 450], limits: [50, 600] },
   k: { name: 'Kalium', unit: 'mg/l', digits: 0, step: 5, range: [380, 420], limits: [200, 600] },
   no2: { name: 'Nitrit', unit: 'mg/l', digits: 3, step: 0.01, range: [0, 0.1], limits: [0, 5] },
   nh4: { name: 'Ammonium', unit: 'mg/l', digits: 2, step: 0.01, range: [0, 0.1], limits: [0, 5] },
@@ -106,6 +107,29 @@ export function dilute(from, to, share = 0.2) {
 
 /** Salzmenge in Gramm; saltPer = Gramm je Liter für 35 PSU laut Packung. */
 export const saltFor = (liters, psu, saltPer) => (liters * saltPer * psu) / 35;
+
+/**
+ * Salinität des neuen Wassers, damit das Becken nach dem Wechsel den Wunschwert hat.
+ * null, wenn die Menge dafür nicht reicht (neues Wasser müsste unter 0 oder über 45 PSU liegen).
+ */
+export function changeWater(liters, volume, now, goal) {
+  const psu = now + ((goal - now) * volume) / liters;
+  return psu >= -1e-9 && psu <= 45 ? Math.max(0, psu) : null;
+}
+/** Wert nach einem Wasserwechsel, wenn das neue Wasser den Gehalt fresh hat. */
+export const mixed = (value, fresh, share) => value * (1 - share) + fresh * share;
+
+// --- Referenzlösung ---------------------------------------------------
+// Der eigene Test wird an einer Lösung mit bekanntem Gehalt geprüft: Faktor = Sollwert / eigener Messwert.
+export const REF_KEYS = ['kh', 'ca', 'mg', 'no3', 'po4'];
+export function refFactor(p, s) {
+  const r = s.refs?.[p];
+  return r ? r[1] / r[0] : 1;
+}
+export const corrected = (p, value, s) => {
+  const f = refFactor(p, s);
+  return f === 1 ? value : Number((value * f).toFixed(info(p).digits + 1));
+};
 
 export function adjustSalinity(from, to, volume, saltPer) {
   const days = daysFor(Math.abs(to - from), 'sal');

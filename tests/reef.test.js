@@ -39,6 +39,27 @@ test('Nährstoffe senken, Salz und Salinität', () => {
   assert.equal(R.adjustSalinity(33, 35, 100, 38).days, 2);
 });
 
+test('Wasserwechsel stellt die Salinität ein', () => {
+  near(R.changeWater(100, 500, 34, 35), 39, 1e-9);
+  near(R.mixed(34, 39, 0.2), 35, 1e-9);
+  assert.equal(R.changeWater(10, 500, 33, 35), null);
+  near(R.changeWater(57, 572, 35, 35), 35, 1e-9);
+});
+
+test('Referenzlösung: Faktor, aus ohne Eintrag, unsinnige Werte verworfen', () => {
+  const s = cleanSettings({ refs: { kh: [7.2, 7.5], ca: [40, 420], x: [1, 1] } });
+  assert.deepEqual(s.refs, { kh: [7.2, 7.5] });
+  assert.equal(R.corrected('kh', 7.2, s), 7.5);
+  assert.equal(R.corrected('ca', 415, s), 415);
+});
+
+test('Umrechnung stimmt mit AquaCalculator überein (34,8 PSU bei 25 °C)', () => {
+  const r = R.salinity('psu', 34.8, 25);
+  assert.equal(r.dens.toFixed(4), '1.0232');
+  assert.equal(r.sg.toFixed(4), '1.0262');
+  assert.equal(r.cond.toFixed(1), '52.8');
+});
+
 test('Aufgaben: Erledigtes zählt ab heute weiter', () => {
   const e = cleanEntry({ id: 'r:1', type: 'r', param: 'doc', date: '2026-12-01', value: 14, data: { text: ' Wasserwechsel ' } });
   assert.equal(R.tasks([e], '2026-12-05')[0].left, -4);

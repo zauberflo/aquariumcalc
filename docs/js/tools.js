@@ -38,7 +38,8 @@ export function createTools(ui, ctx) {
       const per = field('Salzbedarf laut Packung', 'per', input(s.saltPer), 'g je Liter für 35 PSU');
       const head = `<h2>Salz und Wasserwechsel</h2>${segment('toolopt', st.salt, [['change', 'Wasserwechsel'], ['adjust', 'Salinität anpassen']])}`;
       if (st.salt === 'change') {
-        return `${head}<div class="pair">${field('Menge', 'liters', input(Math.round(s.volume / 10)), 'Liter')}${field('Salinität', 'soll', '35', 'PSU')}</div>${per}`;
+        return `${head}${field('Menge', 'liters', input(Math.round(s.volume / 10)), 'Liter')}
+          <div class="pair">${field('Becken jetzt', 'ist', plain(ctx.last('sal') ?? 35), 'PSU')}${field('Becken danach', 'soll', '35', 'PSU')}</div>${per}`;
       }
       return `${head}${istSoll('sal')}${volume()}${per}`;
     },
@@ -85,13 +86,22 @@ export function createTools(ui, ctx) {
     salt({ ist, soll, vol, liters, per }) {
       if (!(soll > 0 && per > 0)) return need;
       if (st.salt === 'change') {
-        if (!(liters > 0)) return need;
-        const share = liters / ctx.settings().volume;
-        const rows = ['no3', 'po4'].filter((p) => ctx.last(p) > 0 && share < 1)
+        if (!(liters > 0 && ist > 0)) return need;
+        const s = ctx.settings();
+        const share = liters / s.volume;
+        if (share > 1) return '<p class="muted">Die Menge ist größer als dein Becken.</p>';
+        const psu = R.changeWater(liters, s.volume, ist, soll);
+        if (psu === null) return `<p>Mit ${fmt(liters)} Litern lässt sich die Salinität nicht auf ${fmt(soll)} PSU bringen. Nimm mehr Wasser oder verteile es auf mehrere Wechsel.</p>`;
+        const fresh = { kh: s.saltKh, ca: s.saltCa, mg: s.saltMg };
+        const minerals = Object.keys(fresh).filter((p) => fresh[p] > 0 && ctx.last(p) > 0)
+          .map((p) => `<tr><td>${R.info(p).name}</td><td>${show(p, ctx.last(p))} → ${show(p, R.mixed(ctx.last(p), (fresh[p] * psu) / 35, share))} ${R.info(p).unit}</td></tr>`).join('');
+        const rows = ['no3', 'po4'].filter((p) => ctx.last(p) > 0)
           .map((p) => `<tr><td>${R.info(p).name}</td><td>${show(p, ctx.last(p))} → ${show(p, ctx.last(p) * (1 - share))} ${R.info(p).unit}</td></tr>`).join('');
-        return `<h2>Benötigtes Salz</h2><p class="value">${grams(R.saltFor(liters, soll, per))}</p>
-          <p>Für ${fmt(liters)} Liter mit ${fmt(soll)} PSU, das sind ${fmt(share * 100)} % deines Beckens. Vor dem Einfüllen nachmessen.</p>
-          ${rows ? `<table class="calc">${rows}</table><p class="muted small">Geschätzt aus der letzten Messung, wenn das neue Wasser frei davon ist.</p>` : ''}`;
+        return `<h2>Benötigtes Salz</h2><p class="value">${grams(R.saltFor(liters, psu, per))}</p>
+          <p>Für ${fmt(liters)} Liter mit ${fmt(psu)} PSU, das sind ${fmt(share * 100)} % deines Beckens. Vor dem Einfüllen nachmessen.</p>
+          ${Math.abs(soll - ist) > 1 ? '<div class="note warn">Das ändert die Salinität um mehr als 1 PSU auf einmal. Besser auf mehrere Tage verteilen.</div>' : ''}
+          ${rows || minerals ? `<table class="calc">${minerals}${rows}</table><p class="muted small">Geschätzt aus den letzten Messungen. Nitrat und Phosphat im neuen Wasser sind mit 0 angenommen.</p>` : ''}
+          ${minerals ? '' : '<p class="muted small">Trage im Setup KH, Calcium und Magnesium deiner Salzmischung ein, dann siehst du auch deren Änderung.</p>'}`;
       }
       if (!(ist > 0 && vol > 0)) return need;
       if (ist === soll) return '<p class="ok">Salinität passt</p>';

@@ -159,6 +159,8 @@ const views = {
         ${field('Bedarf für +10 mg/l Calcium', 'caFactor', input(s.caFactor), 'ml je 100 Liter')}
         ${field('Mg-Lösung für +10 mg/l, falls vorhanden', 'mgFactor', s.mgFactor ? input(s.mgFactor) : '', 'ml je 100 Liter')}
         ${field('Meersalz', 'saltPer', input(s.saltPer), 'g je Liter für 35 PSU, laut Packung')}
+        <p class="small"><b>Gehalt des Meersalzes bei 35 PSU</b> <span class="muted">laut Hersteller, falls bekannt</span></p>
+        <div class="pair">${field('KH', 'saltKh', s.saltKh ? input(s.saltKh) : '', 'dKH')}${field('Calcium', 'saltCa', s.saltCa ? input(s.saltCa) : '', 'mg/l')}${field('Magnesium', 'saltMg', s.saltMg ? input(s.saltMg) : '', 'mg/l')}</div>
         <p class="error" role="alert"></p>
       </form>
       <form class="card stack" data-settings>
@@ -169,6 +171,16 @@ const views = {
     const [lo, hi] = R.rangeOf(p, s);
     return `<div class="pair">${field(`${R.EXTRA[p].name} von`, `lo:${p}`, input(lo), R.EXTRA[p].unit)}${field('bis', `hi:${p}`, input(hi), R.EXTRA[p].unit)}</div>`;
   }).join('')}</div></details>
+        <p class="error" role="alert"></p>
+      </form>
+      <form class="card stack" data-settings>
+        <h2>Tests mit Referenzlösung prüfen</h2>
+        <p class="muted small">Miss eine Lösung mit bekanntem Gehalt und trage beide Werte ein. Neue Messungen rechnet die App dann um. Leere Felder schalten die Korrektur aus.</p>
+        ${R.REF_KEYS.map((p) => {
+    const r = s.refs[p];
+    return `<div><h3>${R.info(p).name}${r ? `, Faktor ${fmt(R.refFactor(p, s), 3)}` : ''}</h3><div class="pair">${field('Dein Test', `own:${p}`, r ? input(r[0]) : '', R.info(p).unit)}${field('Sollwert', `ref:${p}`, r ? input(r[1]) : '', R.info(p).unit)}</div></div>`;
+  }).join('')}
+        <div class="note">Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.</div>
         <p class="error" role="alert"></p>
       </form>
       ${syncCard()}
@@ -510,6 +522,18 @@ function implausible(f, p, v) {
   return `${R.info(p).name} ${fmt(v, 3)} ${R.info(p).unit} ist ungewöhnlich. Zum Speichern noch einmal tippen.`;
 }
 
+/** Zeigt beim Eintragen, was gespeichert wird, wenn eine Referenzkorrektur gilt. */
+function refHint(f) {
+  const s = store.settings;
+  const parts = R.REF_KEYS.filter((p) => R.refFactor(p, s) !== 1).map((p) => {
+    const v = f && f.elements[p] ? C.parseNumber(f.elements[p].value) : NaN;
+    return v > 0 ? `${R.info(p).name} ${fmt(R.corrected(p, v, s), 3)} ${R.info(p).unit}` : null;
+  });
+  if (!parts.length) return '';
+  const now = parts.filter(Boolean);
+  return `<p class="note small" id="refhint">${now.length ? `Gespeichert wird der korrigierte Wert: <b>${now.join(', ')}</b>.` : 'Bitte den abgelesenen Wert eintragen. Die Korrektur aus dem Setup rechnet die App ein.'}</p>`;
+}
+
 let addState = { type: 'm', param: 'kh' };
 function openAdd(type = 'm') {
   addState.type = type;
@@ -526,7 +550,7 @@ function drawAdd(date) {
       ${stepper('KH', 'kh', '', 0.1, `dKH${last('kh') ? `, zuletzt ${last('kh')}` : ''}`)}
       ${stepper('Calcium', 'ca', '', 5, `mg/l${last('ca') ? `, zuletzt ${last('ca')}` : ''}`)}
       ${extra.length ? `<div class="pair">${extra.map((p) => field(R.EXTRA[p].name, p, '', [R.EXTRA[p].unit, last(p) && `zuletzt ${last(p)}`].filter(Boolean).join(', '))).join('')}</div>` : ''}
-      <p class="muted small">Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.</p>${saveBtn}`,
+      <p class="muted small">Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.</p>${refHint()}${saveBtn}`,
     x: () => `${seg}${dateField(date)}${segment('addparam', param, [['kh', 'KH-Lösung'], ['ca', 'Ca-Lösung']])}
       ${stepper('Menge', 'ml', '', 5, 'ml')}<p class="muted small" id="effect">Zählt als nach der Messung des Tages gegeben.</p>${saveBtn}`,
     d: () => `${seg}${dateField(date)}
@@ -546,7 +570,7 @@ function drawAdd(date) {
         if (!validValue(p, value)) return `${R.info(p).name}: Das ist keine gültige Zahl.`;
         const odd = implausible(f, p, value);
         if (odd) return odd;
-        items.push({ type: 'm', param: p, date: d, value });
+        items.push({ type: 'm', param: p, date: d, value: R.corrected(p, value, store.settings) });
       }
       if (!items.length) return 'Bitte mindestens einen Messwert eingeben.';
       return change(items, [], 'Messung gespeichert') ? '' : 'Nicht gespeichert.';
@@ -984,6 +1008,8 @@ const actions = {
     <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
+  const hint = $('#refhint', sheet);
+  if (hint) hint.outerHTML = refHint($('form', sheet));
   const out = $('#effect', sheet);
   if (!out) return;
   const p = addState.param;
@@ -1010,11 +1036,13 @@ main.addEventListener('change', (ev) => {
   if (!f) return;
   const { name, value } = ev.target;
   if (name === 'active') { saveActive(f); return; }
+  if (/^(own|ref):/.test(name)) { saveRef(f, name.split(':')[1]); return; }
   if (name.includes(':')) { saveRange(f, name.split(':')[1]); return; }
+  const optional = ['mgFactor', 'saltKh', 'saltCa', 'saltMg'].includes(name);
   const text = ['strategy', 'khBrand', 'caBrand'].includes(name);
-  const v = text ? value.trim() : name === 'mgFactor' && !value.trim() ? 0 : C.parseNumber(value);
+  const v = text ? value.trim() : optional && !value.trim() ? 0 : C.parseNumber(value);
   const err = $('.error', f);
-  if (text ? !v : !(v > 0 || (name === 'mgFactor' && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
+  if (text ? !v : !(v > 0 || (optional && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
   err.textContent = '';
   try { store.saveSettings({ [name]: v }); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
 });
@@ -1028,6 +1056,23 @@ function saveActive(f) {
   document.activeElement?.blur?.(); // sonst zeichnet render() nicht neu
   render();
   $(`[name=active][value="${box}"]`)?.focus({ preventScroll: true });
+}
+function saveRef(f, p) {
+  const raw = ['own', 'ref'].map((k) => f.elements[`${k}:${p}`].value.trim());
+  const err = $('.error', f);
+  err.textContent = '';
+  const refs = { ...store.settings.refs };
+  if (!raw[0] && !raw[1]) {
+    if (!refs[p]) return;
+    delete refs[p];
+  } else if (!raw[0] || !raw[1]) return; // erst speichern, wenn beide Werte da sind
+  else {
+    const [own, ref] = raw.map(C.parseNumber);
+    if (!(own > 0 && ref > 0)) { err.textContent = `${R.info(p).name}: Bitte zwei gültige Zahlen eingeben.`; return; }
+    if (ref / own < 0.5 || ref / own > 1.5) { err.textContent = `${R.info(p).name}: Die Werte liegen zu weit auseinander. Bitte Zahlen und Test prüfen.`; return; }
+    refs[p] = [own, ref];
+  }
+  saveSetup({ refs });
 }
 function saveRange(f, p) {
   const lo = C.parseNumber(f.elements[`lo:${p}`].value);

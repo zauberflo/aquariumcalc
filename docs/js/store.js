@@ -2,7 +2,7 @@
 // Zusammenführen (Sync, Import) gewinnt die neuere Fassung. Gelöschtes bleibt als
 // Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
 import { isIsoDate } from './calc.js';
-import { EXTRA_KEYS } from './reef.js';
+import { EXTRA_KEYS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
 
 const KEY = 'aquacalc.v1';
@@ -13,6 +13,8 @@ export const DEFAULTS = {
   strategy: 'mean', updatedAt: 0,
   // Weitere Werte: welche gemessen werden, eigene Bereiche, Salz laut Packung, optionale Mg-Lösung
   active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
+  // Gehalt der Salzmischung bei 35 PSU (0 = unbekannt); refs = {param: [eigener Messwert, Sollwert der Referenzlösung]}
+  saltKh: 0, saltCa: 0, saltMg: 0, refs: {},
 };
 
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
@@ -49,12 +51,18 @@ export function cleanSettings(s) {
   for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget']) if (num(s[k], 0.01)) out[k] = s[k];
   for (const k of ['khBrand', 'caBrand']) if (typeof s[k] === 'string' && s[k].trim()) out[k] = s[k].trim().slice(0, 60);
   if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
-  for (const k of ['saltPer', 'mgFactor']) if (num(s[k], 0.01)) out[k] = s[k];
+  for (const k of ['saltPer', 'mgFactor', 'saltKh', 'saltCa', 'saltMg']) if (num(s[k], 0.01)) out[k] = s[k];
   if (Array.isArray(s.active)) out.active = EXTRA_KEYS.filter((k) => s.active.includes(k));
   out.ranges = {};
   for (const k of EXTRA_KEYS) {
     const r = s.ranges?.[k];
     if (Array.isArray(r) && num(r[0]) && num(r[1]) && r[0] < r[1]) out.ranges[k] = [r[0], r[1]];
+  }
+  out.refs = {};
+  for (const k of REF_KEYS) {
+    const r = s.refs?.[k];
+    // Mehr als 50 % Abweichung ist kein Korrekturfall, sondern ein Tippfehler oder ein defekter Test
+    if (Array.isArray(r) && num(r[0], 1e-6) && num(r[1], 1e-6) && r[1] / r[0] >= 0.5 && r[1] / r[0] <= 1.5) out.refs[k] = [r[0], r[1]];
   }
   if (num(s.updatedAt)) out.updatedAt = s.updatedAt;
   return out;
