@@ -1,0 +1,131 @@
+// Datenhaltung: alles liegt lokal im Browser. Jeder Eintrag trägt updatedAt; beim
+// Zusammenführen (Sync, Import) gewinnt die neuere Fassung. Gelöschtes bleibt als
+// Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
+import { isIsoDate } from './calc.js';
+
+const KEY = 'aquacalc.v1';
+
+export const DEFAULTS = {
+  volume: 572, khBrand: 'Oceamo Duo KH', caBrand: 'Oceamo Duo Ca',
+  khFactor: 10, caFactor: 14.2, khTarget: 7.5, caTarget: 420,
+  strategy: 'mean', updatedAt: 0,
+};
+
+const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
+
+/** Prüft fremde Daten (Backup, Sync). Liefert null, wenn unbrauchbar. */
+export function cleanEntry(e) {
+  if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 80) return null;
+  const params = { m: ['kh', 'ca'], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'] }[e.type];
+  if (!params?.includes(e.param) || !isIsoDate(e.date) || !num(e.value)) return null;
+  const out = { id: e.id, type: e.type, param: e.param, date: e.date, value: e.value,
+    updatedAt: num(e.updatedAt) ? e.updatedAt : 1 };
+  if (e.deleted === true) out.deleted = true;
+  return out;
+}
+
+export function cleanSettings(s) {
+  const out = { ...DEFAULTS };
+  if (!s || typeof s !== 'object') return out;
+  for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget']) if (num(s[k], 0.01)) out[k] = s[k];
+  for (const k of ['khBrand', 'caBrand']) if (typeof s[k] === 'string' && s[k].trim()) out[k] = s[k].trim().slice(0, 60);
+  if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
+  if (num(s.updatedAt)) out.updatedAt = s.updatedAt;
+  return out;
+}
+
+export function mergeEntries(a, b) {
+  const map = new Map(a.map((e) => [e.id, e]));
+  for (const raw of b) {
+    const e = cleanEntry(raw);
+    if (!e) continue;
+    const old = map.get(e.id);
+    if (!old || e.updatedAt > old.updatedAt) map.set(e.id, e);
+  }
+  return [...map.values()];
+}
+
+// Pro Tag und Parameter gibt es genau einen Messwert und eine Pumpendosis –
+// der Schlüssel sorgt dafür, dass ein zweiter Eintrag den ersten ersetzt.
+export const entryId = (type, param, date) =>
+  type === 'x' ? `x:${param}:${date}:${crypto.randomUUID().slice(0, 8)}` : `${type}:${param}:${date}`;
+
+const fresh = () => ({ settings: { ...DEFAULTS }, entries: [], sync: null });
+
+export function createStore({ storage = globalThis.localStorage, initial } = {}) {
+  let state = fresh();
+  let broken = false;
+  const listeners = new Set();
+
+  if (initial) state = { ...fresh(), ...initial };
+  else {
+    const raw = storage?.getItem(KEY);
+    if (raw) {
+      try {
+        const d = JSON.parse(raw);
+        state = { settings: cleanSettings(d.settings), entries: mergeEntries([], d.entries ?? []), sync: d.sync ?? null };
+      } catch {
+        broken = true; // Rohdaten beiseitelegen statt überschreiben
+        storage.setItem(KEY + '.defekt', raw);
+      }
+    }
+  }
+
+  const persist = () => {
+    if (!initial) storage?.setItem(KEY, JSON.stringify(state)); // wirft bei vollem Speicher
+  };
+  const commit = (next, source) => {
+    const before = state;
+    state = next;
+    try { persist(); } catch (err) { state = before; throw err; }
+    listeners.forEach((fn) => fn(source));
+  };
+  const stamp = (id) => Math.max(Date.now(), (state.entries.find((e) => e.id === id)?.updatedAt ?? 0) + 1);
+
+  return {
+    broken,
+    get settings() { return state.settings; },
+    get entries() { return state.entries.filter((e) => !e.deleted); },
+    get sync() { return state.sync; },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+
+    /** Speichert mehrere Einträge auf einmal; removeIds werden im selben Schritt gelöscht. */
+    save(list, removeIds = []) {
+      const removed = state.entries.filter((e) => removeIds.includes(e.id))
+        .map((e) => ({ ...e, deleted: true, updatedAt: stamp(e.id) }));
+      let entries = mergeEntries(state.entries, removed);
+      const put = list.map((e) => {
+        const id = e.id ?? entryId(e.type, e.param, e.date);
+        const old = entries.find((o) => o.id === id);
+        return { ...e, id, updatedAt: Math.max(Date.now(), (old?.updatedAt ?? 0) + 1) };
+      });
+      // Eine gemeinsame Dosis ersetzt getrennte Dosen desselben Tages.
+      for (const p of put) {
+        if (p.type === 'd' && p.param === 'both') {
+          entries = entries.map((e) => (e.type === 'd' && e.param !== 'both' && e.date === p.date && !e.deleted
+            ? { ...e, deleted: true, updatedAt: stamp(e.id) } : e));
+        }
+      }
+      commit({ ...state, entries: mergeEntries(entries, put) }, 'local');
+    },
+    remove(ids) { this.save([], ids); },
+    saveSettings(patch) {
+      commit({ ...state, settings: cleanSettings({ ...state.settings, ...patch, updatedAt: Date.now() }) }, 'local');
+    },
+    setSync(sync) { commit({ ...state, sync }, 'sync'); },
+
+    /** Führt fremde Daten zusammen. Liefert die Zahl neuer oder geänderter Einträge. */
+    merge({ settings, entries = [] }, source = 'local') {
+      const next = mergeEntries(state.entries, entries);
+      const old = new Set(state.entries);
+      const changed = next.filter((e) => !old.has(e)).length;
+      const s = settings && cleanSettings(settings);
+      const newer = s && s.updatedAt > state.settings.updatedAt;
+      if (changed || newer) commit({ ...state, entries: next, settings: newer ? s : state.settings }, source);
+      return changed;
+    },
+    payload: () => ({ settings: state.settings, entries: state.entries }),
+    backup: () => JSON.stringify({ app: 'aquacalc', version: 1, settings: state.settings, entries: state.entries }, null, 1),
+    reset() { commit(fresh(), 'reset'); },
+  };
+}
