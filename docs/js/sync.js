@@ -22,9 +22,12 @@ function unpack(e) {
   try { return { ...e, param: 'doc', data: JSON.parse(e.param) }; } catch { return e; }
 }
 
-const ERRORS = {
+export const ERRORS = {
   key: 'Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.',
-  drive: 'Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „fotosErlauben“ ausführen.',
+  drive: 'Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „einrichten“ ausführen, in älteren Fassungen heißt es „fotosErlauben“.',
+  remind: 'Das Skript darf noch keine Mitteilungen verschicken. Im Apps Script einmal „einrichten“ ausführen und den Zugriff bestätigen.',
+  push: 'Der Mitteilungsdienst hat abgelehnt. Schalte die Mitteilungen aus und wieder ein.',
+  action: 'Im Sheet läuft noch eine ältere Fassung des Skripts.',
 };
 
 export async function call({ url, key }, body, fetchFn = fetch, timeout = 45000) {

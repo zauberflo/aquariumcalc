@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v10';
+const CACHE = 'aquacalc-v11';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['app', 'calc', 'chart', 'exif', 'gas', 'icp', 'legacy', 'photos', 'reef', 'species', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
+  'icons/icon-512.png', ...['app', 'calc', 'chart', 'exif', 'gas', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -31,5 +31,26 @@ self.addEventListener('fetch', (e) => {
     } catch {
       return (await cache.match(e.request, { ignoreSearch: true })) ?? Response.error();
     }
+  })());
+});
+
+// Mitteilungen über fällige Aufgaben, verschickt vom Skript im Google Sheet
+self.addEventListener('push', (e) => {
+  if (e.notification) return; // iOS ab 18.4 zeigt sie selbst an
+  let n = {};
+  try { n = e.data.json().notification ?? {}; } catch { /* unlesbar: allgemein melden, iOS verlangt immer eine Anzeige */ }
+  e.waitUntil(self.registration.showNotification(n.title || 'AquaCalc', {
+    body: n.body || 'Eine Aufgabe ist fällig.', lang: 'de', icon: 'icons/icon-192.png', data: { url: n.navigate },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const { scope } = self.registration;
+  const url = e.notification.data?.url?.startsWith(scope) ? e.notification.data.url : scope;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' })).find((c) => c.url.startsWith(scope));
+    if (!open) return self.clients.openWindow(url);
+    await open.focus().catch(() => {});
+    open.postMessage({ open: url }); // nicht neu laden, damit offene Eingaben bleiben
   })());
 });
