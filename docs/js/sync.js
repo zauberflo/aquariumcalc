@@ -22,7 +22,12 @@ function unpack(e) {
   try { return { ...e, param: 'doc', data: JSON.parse(e.param) }; } catch { return e; }
 }
 
-export async function call({ url, key }, body, fetchFn = fetch) {
+const ERRORS = {
+  key: 'Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.',
+  drive: 'Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „fotosErlauben“ ausführen.',
+};
+
+export async function call({ url, key }, body, fetchFn = fetch, timeout = 45000) {
   let res;
   if (body.entries) body = { ...body, entries: body.entries.map(pack) };
   try {
@@ -31,7 +36,7 @@ export async function call({ url, key }, body, fetchFn = fetch) {
       method: 'POST', redirect: 'follow', credentials: 'omit',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...body, key }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new Error('Google Sheet nicht erreichbar. Internet und Freigabe „Jeder“ prüfen.');
@@ -41,10 +46,45 @@ export async function call({ url, key }, body, fetchFn = fetch) {
     throw new Error('Das Skript antwortet nicht wie erwartet. Bereitstellung als Web-App prüfen.');
   }
   if (!data.ok) {
-    throw new Error(data.error === 'key'
-      ? 'Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.'
-      : 'Fehler im Skript: ' + data.error);
+    throw Object.assign(new Error(ERRORS[data.error] ?? 'Fehler im Skript: ' + data.error), { code: data.error });
   }
   if (Array.isArray(data.entries)) data.entries = data.entries.map(unpack);
   return data;
+}
+
+/**
+ * Überträgt fehlende Bilder in beide Richtungen. remote ist die Fotoliste aus der Antwort auf „sync“.
+ * Jedes Bild reist einzeln: Nach einem Abbruch geht es beim nächsten Abgleich mit dem Rest weiter.
+ * alive() ist falsch, sobald das Aquarium getrennt oder gelöscht wurde. Liefert die Zahl fehlgeschlagener Bilder.
+ */
+export async function syncPhotos({ conf, remote, photos, tank, alive, onProgress = () => {}, fetchFn = fetch }) {
+  await photos.merge(remote, tank);
+  const { up, down } = photos.missing(remote, tank);
+  let left = up.length + down.length;
+  let failed = 0;
+  onProgress(left);
+  const send = (body) => call(conf, body, fetchFn, 120000);
+  const run = async (queue, job) => {
+    for (let id; alive() && (id = queue.shift());) {
+      try { await job(id); } catch (err) {
+        // Inzwischen anderswo gelöscht oder einzeln nicht lesbar: mit den übrigen weitermachen
+        if (err.code === 'missing') failed++;
+        else if (err.code !== 'gone') { up.length = down.length = 0; throw err; }
+      }
+      onProgress(--left);
+    }
+  };
+  await run(up, async (id) => {
+    const jpeg = await photos.jpeg(id);
+    if (jpeg && alive()) await send({ action: 'photoput', id, jpeg });
+  });
+  const byId = new Map(remote.map((p) => [p?.id, p]));
+  const pull = async (id) => {
+    const { jpeg } = await send({ action: 'photoget', id });
+    if (alive()) await photos.receive(byId.get(id), jpeg, tank);
+  };
+  const results = await Promise.allSettled([run(down, pull), run(down, pull), run(down, pull)]);
+  const bad = results.find((r) => r.status === 'rejected');
+  if (bad) throw bad.reason;
+  return failed;
 }

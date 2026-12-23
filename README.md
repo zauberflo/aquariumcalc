@@ -17,7 +17,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
 | `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |
-| `docs/js/photos.js` | Fotos in der IndexedDB, nur lokal und in der Sicherung |
+| `docs/js/photos.js` | Fotos in der IndexedDB, Angaben und Markierungen für den Abgleich |
 | `docs/js/viewer.js` | Fotos groß ansehen, zoomen und zwei Aufnahmen vergleichen |
 | `docs/js/exif.js` | Aufnahmetag aus dem Foto lesen |
 | `docs/js/demo-photos.js` | Gezeichnete Beispielfotos für die Demo |
@@ -40,6 +40,10 @@ Messtagen. Einzelgaben gelten als nach der Messung des Tages gegeben.
 
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
 PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
+
+Fotos: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem Ordner in Google Drive. Sie
+reisen einzeln (`photoput`, `photoget`), nachdem `sync` die Listen verglichen hat. Antwortet `sync` ohne
+`photos`, läuft im Sheet noch die ältere Fassung des Skripts, und nur die Einträge gleichen sich ab.
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
 damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.
