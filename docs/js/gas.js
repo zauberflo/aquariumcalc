@@ -15,7 +15,7 @@ function einrichten() {
 }
 
 function doGet() {
-  return out({ ok: true, app: 'aquacalc' });
+  return out({ ok: true, app: 'aquacalc', version: 2 });
 }
 
 function doPost(e) {

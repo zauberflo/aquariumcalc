@@ -644,11 +644,13 @@ function queueSync(ms = 1500, s = store) {
 }
 const tankOf = (s) => tanks.list.find((t) => t.store === s);
 const linked = (s, conf) => s.sync?.url === conf.url && !!tankOf(s);
+const remindKey = (s) => `${syncState(s).canRemind}|${syncState(s).remindError}`;
 async function runSync(s = store) {
   const conf = s.sync;
   if (!conf?.url || demo) return;
   try { await photosReady; } catch { /* ohne Datenbank gleichen sich nur die Einträge ab */ }
   if (syncState(s).busy) { queueSync(1500, s); return; }
+  const before = remindKey(s);
   syncStates.set(s, { ...syncState(s), busy: true });
   renderSync();
   try {
@@ -660,7 +662,7 @@ async function runSync(s = store) {
     }
     syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos),
       canRemind: res.version >= 2, remindError: res.remind?.ok === false ? Sync.ERRORS[res.remind.error] ?? 'Fehler im Skript.' : '' });
-    if (s === store && view === 'tank' && Push.isOn()) render();
+    if (s === store && (view === 'tank' || view === 'more') && before !== remindKey(s)) render();
   } catch (err) {
     syncStates.set(s, { ...syncState(s), busy: false, error: err.message });
   }
@@ -1225,10 +1227,39 @@ function openRenew() {
         <button type="button" class="btn soft" data-act="copyscript" style="margin-top:8px">Skript kopieren</button></li>
       <li>Oben die Funktion <b>einrichten</b> wählen, auf <b>Ausführen</b> tippen und den Zugriff bestätigen.</li>
       <li><b>Bereitstellen → Bereitstellungen verwalten</b>, dort auf den Stift tippen, bei Version <b>Neue Version</b> wählen und bereitstellen.</li></ol>
-    ${DRIVE_NOTE}<button class="btn">Fertig, jetzt abgleichen</button>`, () => {
-    runSync().then(() => { render(); toast(syncState().error || (syncState().canRemind === false ? 'Es antwortet noch das alte Skript. Prüfe den letzten Schritt.' : 'Das neue Skript läuft.')); });
-    return '';
+    <div class="note">Nicht <b>Neue Bereitstellung</b> wählen, die bekommt eine andere Adresse. Diese App spricht mit der Adresse, die auf <b>…${esc(scriptTail(store.sync.url))}</b> endet.</div>
+    <details><summary>Ich habe schon eine neue Bereitstellung</summary>${field('Adresse der neuen Web-App', 'url', '', 'endet auf /exec', 'url')}
+      <p class="muted small">Weitere Geräte musst du danach neu koppeln.</p></details>
+    ${DRIVE_NOTE}<button class="btn">Fertig, jetzt prüfen</button>`, (f) => {
+    const s = store;
+    const url = f.elements.url.value.trim();
+    if (url && !Sync.isScriptUrl(url)) return 'Die Adresse muss mit https://script.google.com/ beginnen und auf /exec enden.';
+    if (url && tanks.list.some((t) => t.store !== s && t.store.sync?.url === url)) return 'Diese Adresse gehört schon zu einem anderen Aquarium.';
+    checkScript(s, { ...s.sync, ...(url && { url }) }, f);
+    return 'Wird geprüft …';
   });
+}
+const scriptTail = (url) => url.replace(/\/exec$/, '').slice(-6);
+/** Fragt das Skript selbst. Ein laufender Abgleich kann noch die Antwort der alten Fassung tragen. */
+async function checkScript(s, conf, f) {
+  const btn = $('form > .btn:not([type=button])', sheet);
+  btn.disabled = true;
+  let error = '';
+  try {
+    const res = await Sync.call(conf, { action: 'sync', entries: [] });
+    if (!(res.version >= 2)) error = `Unter der Adresse, die auf …${scriptTail(conf.url)} endet, antwortet noch die ältere Fassung. Prüfe unter „Bereitstellungen verwalten“, ob genau diese Adresse die neue Version hat.`;
+    else if (tankOf(s)) {
+      if (conf.url !== s.sync?.url) s.setSync(conf);
+      syncStates.set(s, { ...syncState(s), error: '', oldScript: false, canRemind: true });
+      queueSync(100, s);
+    }
+  } catch (err) { error = err.message; }
+  if (sheet.contains(f)) {
+    if (error) { $('.error', f).textContent = error; btn.disabled = false; return; }
+    sheet.close();
+  }
+  render();
+  toast(error || 'Das neue Skript läuft.');
 }
 async function connect(conf, form) {
   const own = store;
