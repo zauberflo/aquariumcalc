@@ -18,6 +18,9 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
 | `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |
 | `docs/js/photos.js` | Fotos in der IndexedDB, nur lokal und in der Sicherung |
+| `docs/js/viewer.js` | Fotos groß ansehen, zoomen und zwei Aufnahmen vergleichen |
+| `docs/js/exif.js` | Aufnahmetag aus dem Foto lesen |
+| `docs/js/demo-photos.js` | Gezeichnete Beispielfotos für die Demo |
 | `docs/vendor/pdfjs/` | pdf.js 4.10.38 (Apache-2.0), wird erst beim Einlesen eines PDFs geladen |
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |

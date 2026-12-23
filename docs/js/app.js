@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as R from './reef.js';
 import { createStore, cleanSettings, GROUPS } from './store.js';
-import { convertLegacy, detectTable, parseCsv } from './legacy.js';
+import { convertLegacy, detectTable, parseCsv, withoutOverlap } from './legacy.js';
 import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
 import { lineChart } from './chart.js';
@@ -9,6 +9,8 @@ import { createTools } from './tools.js';
 import * as I from './icp.js';
 import * as S from './species.js';
 import { createPhotos, shrink } from './photos.js';
+import { createViewer, growthPair, span } from './viewer.js';
+import { takenOn } from './exif.js';
 
 const { PARAMS } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -135,8 +137,9 @@ const views = {
   }).join('') || '<p class="muted">Noch keine Tiere eingetragen.</p>'}
         ${gone.length ? `<details data-key="gone"><summary>Nicht mehr im Becken (${gone.length})</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
         <div class="btns"><button class="btn soft" data-act="animal">Tier eintragen</button><button class="btn soft" data-act="catalog">Artenkatalog</button></div></section>
-      ${icpCard(list)}
-      ${photoCard()}`;
+      ${growthCard(list)}
+      ${photoCard()}
+      ${icpCard(list)}`;
   },
 
   more() {
@@ -233,9 +236,21 @@ let photoLimit = 12;
 function photoCard() {
   const all = photos.items;
   return `<section class="card stack"><h2>Fotos</h2>
-    ${all.length ? photoGrid(all.slice(0, photoLimit)) : '<p class="muted">Halte fest, wie sich dein Becken entwickelt. Fotos zu einem Tier fügst du beim Tier hinzu.</p>'}
+    ${all.length ? photoGrid(all.slice(0, photoLimit)) : '<p class="muted">Halte fest, wie sich dein Becken entwickelt. Tippe auf ein Foto, um es groß zu sehen.</p>'}
     <div class="btns"><button class="btn soft" data-act="addphoto" data-owner="tank">Foto hinzufügen</button>
+    ${photos.of('tank').length > 1 ? '<button class="btn soft" data-act="compare" data-owner="tank">Vergleichen</button>' : ''}
     ${all.length > photoLimit ? `<button class="btn soft" data-act="morephotos">Weitere ${all.length - photoLimit} zeigen</button>` : ''}</div></section>`;
+}
+/** Früher und heute nebeneinander, für jede Koralle mit Fotos von verschiedenen Tagen. */
+function growthCard(list) {
+  const rows = list.filter((e) => e.type === 'a' && e.data.group === 'coral' && !e.data.gone)
+    .map((e) => [e, growthPair(photos.of(e.id))]).filter(([, pair]) => pair);
+  const corals = list.some((e) => e.type === 'a' && e.data.group === 'coral' && !e.data.gone);
+  if (!rows.length && !corals) return '';
+  return `<section class="card stack"><h2>Wachstum der Korallen</h2>
+    ${rows.length ? `<ul class="growth">${rows.map(([e, [a, b]]) => `<li><button data-act="compare" data-owner="${esc(e.id)}">
+      <span class="duo">${thumb(a)}${thumb(b)}</span><span><b>${esc(e.data.name)}</b><span class="muted small">${span(a.date, b.date)} Unterschied, ${photos.of(e.id).length} Fotos</span></span></button></li>`).join('')}</ul>`
+    : '<p class="muted">Fotografiere eine Koralle alle paar Wochen aus demselben Blickwinkel. Ab dem zweiten Foto siehst du hier den Vergleich.</p>'}</section>`;
 }
 /** Bilder kommen verzögert aus der Datenbank und werden nachgetragen. */
 function loadPhotos(root) {
@@ -657,7 +672,8 @@ function openAnimal(id, art) {
   const d = e?.data ?? (pick ? { name: pick.de, group: pick.group } : {});
   const sp = e ? S.speciesById(d.art) : null;
   openSheet(e ? esc(d.name) : 'Tier eintragen', `${sp ? `${speciesNotes(sp, id, e.value)}<details><summary>Pflege</summary><p class="muted"><i>${sp.la}</i></p>${speciesFacts(sp)}</details>` : ''}
-    ${e ? `${photoGrid(photos.of(id))}<div><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">Foto hinzufügen</button></div>` : ''}
+    ${e ? `${photoGrid(photos.of(id))}<div class="btns"><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">Foto hinzufügen</button>
+      ${photos.of(id).length > 1 ? `<button type="button" class="btn soft" data-act="compare" data-owner="${esc(id)}">Vergleichen</button>` : ''}</div>` : ''}
     ${field('Name oder Art', 'name', d.name ?? '', '', 'text').replace('<input', '<input list="species"')}
     <datalist id="species">${S.SPECIES.map((s) => `<option value="${s.de}">${s.la}</option>`).join('')}</datalist>
     <div class="pair"><label class="field"><span>Gruppe</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
@@ -678,6 +694,11 @@ function openAnimal(id, art) {
   });
 }
 
+/** Aufnahmetag aus dem Foto, sonst heute. */
+async function photoDate(file) {
+  const day = takenOn(await file.slice(0, 131072).arrayBuffer());
+  return day && day <= C.today() ? day : C.today();
+}
 // Gewählte Fotos verkleinern und speichern
 function pickPhotos(owner) {
   const i = document.createElement('input');
@@ -687,7 +708,7 @@ function pickPhotos(owner) {
     let n = 0;
     let failed = '';
     for (const file of i.files) {
-      try { await photos.add(await shrink(file), { owner, date: C.today() }); n++; } catch (err) {
+      try { await photos.add(await shrink(file), { owner, date: await photoDate(file) }); n++; } catch (err) {
         failed = err?.name === 'QuotaExceededError' ? 'Der Speicher des Geräts ist voll.' : `„${file.name}“ ließ sich nicht speichern.`;
       }
     }
@@ -700,17 +721,23 @@ function pickPhotos(owner) {
   };
   i.click();
 }
+const viewer = createViewer({
+  photos, esc, date: dateFull, onEdit: openPhoto,
+  title: (p) => store.entries.find((e) => e.id === p.owner)?.data.name ?? 'Becken',
+});
 function openPhoto(id) {
   const p = photos.items.find((x) => x.id === id);
   if (!p) return;
-  const animal = store.entries.find((e) => e.id === p.owner);
+  const animals = store.entries.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, 'de'));
+  const animal = animals.find((e) => e.id === p.owner);
   openSheet(animal ? esc(animal.data.name) : 'Becken', `<img class="photo" data-photo="${esc(id)}" alt="Foto vom ${dateFull(p.date)}">
     ${dateField(p.date)}
+    <label class="field"><span>Gehört zu</span><select name="owner">${options([['tank', 'Ganzes Becken'], ...animals.map((e) => [esc(e.id), esc(e.data.name)])], esc(animal?.id ?? 'tank'))}</select></label>
     <label class="field"><span>Kommentar</span><textarea name="text" rows="2" maxlength="300">${esc(p.text)}</textarea></label>${saveBtn}
     <button type="button" class="btn danger" data-act="askphoto" data-id="${esc(id)}">Foto löschen</button>`, (f) => {
     const date = readDate(f);
     if (!date) return BAD_DATE;
-    photos.update(id, { date, text: f.elements.text.value.trim() }).then(() => { render(); toast('Foto gespeichert'); }, () => toast(FAIL));
+    photos.update(id, { date, owner: f.elements.owner.value, text: f.elements.text.value.trim() }).then(() => { render(); toast('Foto gespeichert'); }, () => toast(FAIL));
     return '';
   });
 }
@@ -901,13 +928,20 @@ function pickFiles() {
     let merged = null;
     let photoCount = 0;
     let photoError = false;
+    let hint = '';
     for (const f of i.files) {
       const text = await f.text();
       if (text.trimStart().startsWith('{')) {
         try {
           const d = JSON.parse(text);
-          if (d.app !== 'aquacalc' || !Array.isArray(d.entries)) throw 0;
-          merged = (merged ?? 0) + store.merge(d);
+          const transfer = d.app === 'aquacalc-import'; // aus AquaCalculator, siehe legacy.js
+          if ((d.app !== 'aquacalc' && !transfer) || !Array.isArray(d.entries)) throw 0;
+          if (transfer) {
+            const r = withoutOverlap(store.entries, d.entries);
+            merged = (merged ?? 0) + store.merge({ entries: r.entries });
+            if (r.waiting.length) hint = ' KH und Calcium fehlen noch: Lies zuerst deine bisherigen AquaCalc-Daten ein und danach diese Datei noch einmal.';
+            else if (r.skipped) hint = ` ${r.skipped} Werte für KH und Calcium ausgelassen, weil sie sich mit deinen überschneiden.`;
+          } else merged = (merged ?? 0) + store.merge(d);
           try { photoCount += await photos.import(d.photos); } catch { photoError = true; }
         } catch { unknown.push(f.name); }
       } else {
@@ -918,7 +952,7 @@ function pickFiles() {
     }
     if (sheet.open) sheet.close();
     if (Object.keys(tables).length) takeOver(tables);
-    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert${photoCount ? `, ${photoCount} Fotos übernommen` : ''}.${photoError ? ' Nicht alle Fotos ließen sich speichern.' : ''}`); }
+    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert${photoCount ? `, ${photoCount} Fotos übernommen` : ''}.${photoError ? ' Nicht alle Fotos ließen sich speichern.' : ''}${hint}`); }
     if (unknown.length) toast(`Nicht erkannt: ${unknown.join(', ')}`);
   };
   i.click();
@@ -984,7 +1018,8 @@ const actions = {
   icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
   addphoto: (d) => pickPhotos(d.owner),
   morephotos: () => { photoLimit += 24; render(); },
-  photo: (d) => openPhoto(d.id),
+  photo: (d) => { const p = photos.items.find((x) => x.id === d.id); if (p) viewer.open(sheet.open ? photos.of(p.owner) : photos.items, d.id); },
+  compare: (d) => viewer.compare(photos.of(d.owner)),
   askphoto: (d) => openSheet('Foto löschen?', '<p>Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</p><button class="btn danger">Endgültig löschen</button>', () => {
     photos.remove(d.id).then(() => { render(); toast('Foto gelöscht'); }, () => toast('Das Foto ließ sich nicht löschen.'));
   }),
@@ -1095,6 +1130,7 @@ let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (view === 'history') drawCharts(); } });
 
 render();
+if (demo) import('./demo-photos.js').then((m) => m.addDemoPhotos(photos, store.entries.find((e) => e.data?.group === 'coral').id, C.today())).then(render, () => {});
 photos.load().then(() => { if (photos.items.length) render(); }, () => {}); // ohne Datenbank läuft der Rest weiter
 if (store.broken) toast('Die gespeicherten Daten waren unlesbar und wurden beiseitegelegt.');
 if (!demo) {
