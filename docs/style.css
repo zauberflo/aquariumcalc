@@ -127,6 +127,16 @@ details[open] summary::after { transform: rotate(90deg); }
 .off { color: var(--warn); font-weight: 600; }
 .log > li:first-child > button, .log > .task:first-child { border-top: 0; }
 
+/* Fotos, ICP, Katalog */
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.photos:empty { display: none; }
+.photos button { border: 0; padding: 0; background: none; border-radius: 12px; }
+.thumb { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: var(--sunk); }
+.log.plain button:has(> .thumb) { grid-template-columns: 48px 1fr; }
+.photo { display: block; max-width: 100%; max-height: 60dvh; margin: auto; border-radius: 14px; min-height: 80px; }
+.icp td .small { display: block; } .icp td { vertical-align: top; } .icp td:last-child { white-space: normal; }
+.check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; } .check input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+
 /* Weitere Werte */
 .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 16px 12px; }
 .tiles li { display: grid; gap: 1px; align-content: start; }
@@ -146,6 +156,7 @@ form:has([name=kind] [value=note]:checked) .only-ww { display: none; }
 .field > span, .field > label { font-size: .9375rem; font-weight: 600; }
 .field input, .field select, textarea { width: 100%; min-width: 0; min-height: 50px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--sunk); padding: 0 14px; font-size: 1.0625rem; }
 textarea { padding: 12px 14px; font: .8125rem/1.4 ui-monospace, monospace; }
+.field textarea { font: 1.0625rem/1.4 var(--font); }
 .field em { font-style: normal; font-weight: 400; color: var(--muted); font-size: .875rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .step { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; }

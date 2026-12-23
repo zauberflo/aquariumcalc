@@ -15,6 +15,10 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/calc.js` | Rechenlogik, reine Funktionen |
 | `docs/js/reef.js` | Weitere Wasserwerte, Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
+| `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
+| `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |
+| `docs/js/photos.js` | Fotos in der IndexedDB, nur lokal und in der Sicherung |
+| `docs/vendor/pdfjs/` | pdf.js 4.10.38 (Apache-2.0), wird erst beim Einlesen eines PDFs geladen |
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |

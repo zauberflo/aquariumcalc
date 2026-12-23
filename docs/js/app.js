@@ -6,6 +6,9 @@ import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
 import { lineChart } from './chart.js';
 import { createTools } from './tools.js';
+import * as I from './icp.js';
+import * as S from './species.js';
+import { createPhotos, shrink } from './photos.js';
 
 const { PARAMS } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -33,6 +36,7 @@ function ago(iso) {
 // --- Zustand ----------------------------------------------------------
 const demo = globalThis.AQUACALC_DEMO || new URLSearchParams(location.search).has('demo');
 const store = createStore(demo ? { initial: demoData() } : {});
+const photos = createPhotos({ memory: demo });
 let view = 'today';
 let range = 90;
 let syncState = { busy: false, error: '', at: null };
@@ -54,8 +58,10 @@ function demoData() {
   const doc = (type, days, value, data) => entries.push({ id: `${type}:demo${entries.length}`, type, param: 'doc', date: C.addDays(t, days), value, data, updatedAt: 1 });
   doc('n', -20, 57, { kind: 'ww', text: '' });
   doc('r', 0, 7, { text: 'KH und Calcium messen' }); doc('r', 5, 14, { text: 'Wasserwechsel' }); doc('r', 40, 90, { text: 'Osmosefilter tauschen' });
-  doc('a', -400, 2, { name: 'Falscher Clownfisch', group: 'fish', note: 'Paar', gone: '' });
-  doc('a', -200, 1, { name: 'Acropora millepora', group: 'coral', note: '', gone: '' });
+  doc('a', -400, 2, { name: 'Falscher Clownfisch', art: 'amphiprion-ocellaris', group: 'fish', note: 'Paar', gone: '' });
+  doc('a', -200, 1, { name: 'Acropora millepora', art: 'acropora-millepora', group: 'coral', note: '', gone: '' });
+  doc('i', -90, 6, { lab: 'Beispiellabor', values: { ca: 418, mg: 1320, k: 402, i: 61, zn: 6, cu: 2.1 } });
+  doc('i', -15, 10, { lab: 'Beispiellabor', values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
   return { settings: cleanSettings({ updatedAt: 1 }), entries };
 }
 
@@ -84,7 +90,7 @@ const views = {
   history() {
     const from = range ? C.addDays(C.today(), -range) : '';
     const list = store.entries.filter((e) => e.date >= from && !['a', 'r'].includes(e.type));
-    const order = { m: 0, x: 1, d: 2, n: 3 };
+    const order = { m: 0, x: 1, d: 2, i: 3, n: 4 };
     const more = R.EXTRA_KEYS.filter((p) => list.some((e) => e.param === p));
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
@@ -114,7 +120,7 @@ const views = {
     const list = store.entries;
     const all = R.tasks(list, t);
     const animals = list.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, 'de'));
-    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}"><span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
+    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}">${photos.of(e.id)[0] ? thumb(photos.of(e.id)[0]) : ''}<span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
       <span class="muted small">${e.data.gone ? `bis ${dateFull(e.data.gone)}` : `seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
     const gone = animals.filter((e) => e.data.gone);
     return `
@@ -128,7 +134,9 @@ const views = {
     return live.length ? `<div><h3>${name}</h3><ul class="log plain">${live.map(row).join('')}</ul></div>` : '';
   }).join('') || '<p class="muted">Noch keine Tiere eingetragen.</p>'}
         ${gone.length ? `<details data-key="gone"><summary>Nicht mehr im Becken (${gone.length})</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
-        <div><button class="btn soft" data-act="animal">Tier eintragen</button></div></section>`;
+        <div class="btns"><button class="btn soft" data-act="animal">Tier eintragen</button><button class="btn soft" data-act="catalog">Artenkatalog</button></div></section>
+      ${icpCard(list)}
+      ${photoCard()}`;
   },
 
   more() {
@@ -165,7 +173,7 @@ const views = {
       </form>
       ${syncCard()}
       <section class="card stack"><h2>Daten</h2>
-        <p class="muted small">Alles liegt in diesem Browser. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.</p>
+        <p class="muted small">Alles liegt in diesem Browser. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll. Fotos gehen nie in den Abgleich, nur in die Sicherung.</p>
         <div class="btns"><button class="btn soft" data-act="backup">Sicherung speichern</button>
         <button class="btn soft" data-act="import">Datei einlesen</button></div>
         <p class="muted small">Einlesen geht mit einer Sicherung oder mit CSV-Dateien der alten App (KH, Ca, Setup).</p>
@@ -192,6 +200,38 @@ function taskRow(e) {
   return `<li class="task"><button data-act="task" data-id="${esc(e.id)}"><span>${esc(e.data.text)}
     <span class="small ${e.left <= 0 ? 'off' : 'muted'}">${when}</span></span></button><button class="btn soft" data-act="done" data-id="${esc(e.id)}" aria-label="${esc(e.data.text)} erledigt">Erledigt</button></li>`;
 }
+// --- ICP-Analysen ---
+const reports = (list) => list.filter((e) => e.type === 'i').sort((a, b) => (a.date < b.date ? 1 : -1));
+const icpTitle = (e) => `ICP-Analyse${e.data.lab ? ` ${esc(e.data.lab)}` : ''}`;
+const icpNum = (n) => fmt(n, n >= 100 ? 0 : n >= 10 ? 1 : n >= 1 ? 2 : 3);
+const offCount = (e) => Object.entries(e.data.values).filter(([k, v]) => I.rate(k, v, store.settings)).length;
+function icpCard(list) {
+  const all = reports(list);
+  return `<section class="card stack"><h2>ICP-Analysen</h2>
+    ${all.length ? `<ul class="log plain">${all.map((e) => `<li><button data-act="icp" data-id="${esc(e.id)}"><span>${dateFull(e.date)}
+      <span class="muted small">${esc(e.data.lab || 'Labor nicht angegeben')} · ${e.value} Werte, ${offCount(e) ? `${offCount(e)} außerhalb des Bereichs` : 'alle im Bereich'}</span></span></button></li>`).join('')}</ul>`
+    : '<p class="muted">Bericht deines Labors als PDF oder CSV einlesen oder den Text einfügen.</p>'}
+    <div><button class="btn soft" data-act="icpnew">Analyse einlesen</button></div></section>`;
+}
+
+// --- Fotos ---
+const thumb = (p) => `<img class="thumb" data-photo="${esc(p.id)}" alt="">`;
+const photoGrid = (items) => `<div class="photos">${items.map((p) => `<button type="button" data-act="photo" data-id="${esc(p.id)}" aria-label="Foto vom ${dateFull(p.date)}${p.text ? `: ${esc(p.text)}` : ''}">${thumb(p)}</button>`).join('')}</div>`;
+let photoLimit = 12;
+function photoCard() {
+  const all = photos.items;
+  return `<section class="card stack"><h2>Fotos</h2>
+    ${all.length ? photoGrid(all.slice(0, photoLimit)) : '<p class="muted">Halte fest, wie sich dein Becken entwickelt. Fotos zu einem Tier fügst du beim Tier hinzu.</p>'}
+    <div class="btns"><button class="btn soft" data-act="addphoto" data-owner="tank">Foto hinzufügen</button>
+    ${all.length > photoLimit ? `<button class="btn soft" data-act="morephotos">Weitere ${all.length - photoLimit} zeigen</button>` : ''}</div></section>`;
+}
+/** Bilder kommen verzögert aus der Datenbank und werden nachgetragen. */
+function loadPhotos(root) {
+  root.querySelectorAll('img[data-photo]:not([src])').forEach(async (img) => {
+    try { const url = await photos.url(img.dataset.photo); if (url) img.src = url; } catch { /* Platzhalter bleibt */ }
+  });
+}
+
 const taskCard = (due) => (due.length ? `<section class="card wide"><h2>Heute fällig</h2><ul class="log plain">${due.map(taskRow).join('')}</ul></section>` : '');
 
 function welcome() {
@@ -293,10 +333,10 @@ function balanceCard(b) {
     : '<p class="ok">KH und Ca sind im Gleichgewicht</p>'}</section>`;
 }
 
-const entryTitle = (e) => (e.type === 'n' ? (e.data.kind === 'ww' ? `Wasserwechsel${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'n' ? (e.data.kind === 'ww' ? `Wasserwechsel${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
   : e.type === 'm' ? `${R.info(e.param).name} gemessen` : e.type === 'x' ? `${PARAMS[e.param].name}-Einzelgabe`
   : `Pumpendosis${e.param === 'both' ? '' : ` ${PARAMS[e.param].name}`}`);
-const entryValue = (e) => (e.type === 'n' ? (e.data.kind === 'ww' ? `${fmt(e.value)} l` : '')
+const entryValue = (e) => (e.type === 'i' ? `${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? `${fmt(e.value)} l` : '')
   : e.type === 'm' ? `${val(e.param, e.value)} ${R.info(e.param).unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : `${fmt(e.value)} ml/Tag`);
 
 function field(label, name, value = '', hint = '', mode = 'decimal') {
@@ -369,6 +409,7 @@ function render() {
   $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', tank: 'Becken', more: 'Setup' }[view];
   renderSync();
   $('#setup').toggleAttribute('data-on', view === 'more');
+  loadPhotos(main);
   if (view === 'history') drawCharts();
   if (view === 'calc') calcOutput();
 }
@@ -438,10 +479,13 @@ function openSheet(title, body, submit) {
   form.onsubmit = (ev) => {
     ev.preventDefault();
     const err = submit?.(form);
+    if (!form.isConnected) return; // ein Folgeblatt ist schon offen
     if (err) $('.error', form).textContent = err;
     else sheet.close();
   };
+  loadPhotos(sheet);
   if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 const stepper = (label, name, value, step, hint) => `<div class="field"><label for="f-${name}">${label} <em>${hint}</em></label>
   <div class="step"><button type="button" data-act="step" data-n="${-step}" aria-label="weniger">−</button>
@@ -551,10 +595,47 @@ function openTask(id) {
   });
 }
 
-function openAnimal(id) {
+const living = () => store.entries.filter((e) => e.type === 'a' && !e.data.gone);
+const LEVEL = { 1: 'einfach', 2: 'mittel', 3: 'anspruchsvoll' };
+function speciesFacts(sp) {
+  const rows = [['Pflege', LEVEL[sp.care]], sp.kind && ['Art', sp.kind], sp.size && ['Größe', `bis etwa ${sp.size} cm`],
+    sp.min && ['Becken', `ab ${sp.min} Liter`], sp.light && ['Licht', sp.light], sp.flow && ['Strömung', sp.flow]].filter(Boolean);
+  return `<p>${esc(sp.text)}</p><table class="calc">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+}
+const speciesNotes = (sp, self, count) => S.speciesWarnings(sp, { volume: store.settings.volume, animals: living(), self, count })
+  .map((w) => `<div class="note warn">${esc(w)}</div>`).join('');
+
+let catalogGroup = '';
+function openCatalog(query = '') {
+  openSheet('Artenkatalog', `<label class="field"><span>Suchen</span><input id="catalog-q" name="q" value="${esc(query)}" autocomplete="off" placeholder="Name, deutsch oder lateinisch"></label>
+    ${segment('cataloggroup', catalogGroup, [['', 'Alle'], ['fish', 'Fische'], ['coral', 'Korallen'], ['other', 'Andere']])}
+    <ul class="log plain" id="catalog"></ul>
+    <p class="muted small">Kurztexte und Größen sind Richtwerte. Die Beckengrößen lehnen sich an die österreichische Tierhaltungsverordnung (Stand 2017) an.</p>`, () => ' '); // Eingabetaste im Suchfeld soll nicht schließen
+  drawCatalog();
+}
+function drawCatalog() {
+  const out = $('#catalog', sheet);
+  if (!out) return;
+  const list = S.searchSpecies($('#catalog-q', sheet).value, catalogGroup);
+  out.innerHTML = list.map((s) => `<li><button type="button" data-act="species" data-id="${s.id}"><span>${s.de}<span class="muted small"><i>${s.la}</i></span></span></button></li>`).join('')
+    || '<li class="muted">Nicht im Katalog. Du kannst das Tier trotzdem frei eintragen.</li>';
+}
+function openSpecies(id) {
+  const sp = S.speciesById(id);
+  openSheet(sp.de, `<p class="muted"><i>${sp.la}</i></p>${speciesNotes(sp)}${speciesFacts(sp)}
+    <button type="button" class="btn" data-act="animal" data-art="${id}">Ins Becken eintragen</button>
+    <button type="button" class="btn soft" data-act="catalog">Zurück zum Katalog</button>`);
+}
+
+function openAnimal(id, art) {
   const e = store.entries.find((x) => x.id === id);
-  const d = e?.data ?? {};
-  openSheet(e ? 'Tier ändern' : 'Tier eintragen', `${field('Name oder Art', 'name', d.name ?? '', '', 'text')}
+  const pick = !e && S.speciesById(art);
+  const d = e?.data ?? (pick ? { name: pick.de, group: pick.group } : {});
+  const sp = e ? S.speciesById(d.art) : null;
+  openSheet(e ? esc(d.name) : 'Tier eintragen', `${sp ? `${speciesNotes(sp, id, e.value)}<details><summary>Pflege</summary><p class="muted"><i>${sp.la}</i></p>${speciesFacts(sp)}</details>` : ''}
+    ${e ? `${photoGrid(photos.of(id))}<div><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">Foto hinzufügen</button></div>` : ''}
+    ${field('Name oder Art', 'name', d.name ?? '', '', 'text').replace('<input', '<input list="species"')}
+    <datalist id="species">${S.SPECIES.map((s) => `<option value="${s.de}">${s.la}</option>`).join('')}</datalist>
     <div class="pair"><label class="field"><span>Gruppe</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
     ${field('Anzahl', 'count', input(e?.value ?? 1))}</div>
     <label class="field"><span>Eingesetzt am</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
@@ -569,13 +650,136 @@ function openAnimal(id) {
     if (!Number.isInteger(value) || value < 1) return 'Bitte eine ganze Anzahl ab 1 eingeben.';
     if (gone && (gone < date || gone > C.today())) return 'Das Enddatum muss zwischen dem Einsetzen und heute liegen.';
     return change([{ ...(e && { id }), type: 'a', param: 'doc', date, value,
-      data: { name, group: f.elements.group.value, note: f.elements.note.value, gone } }], [], 'Tier gespeichert') ? '' : FAIL;
+      data: { name, art: S.matchSpecies(name)?.id ?? (name === d.name ? d.art : ''), group: f.elements.group.value, note: f.elements.note.value, gone } }], [], 'Tier gespeichert') ? '' : FAIL;
   });
+}
+
+// Gewählte Fotos verkleinern und speichern
+function pickPhotos(owner) {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
+  i.onchange = async () => {
+    toast(i.files.length > 1 ? 'Fotos werden gespeichert …' : 'Foto wird gespeichert …');
+    let n = 0;
+    let failed = '';
+    for (const file of i.files) {
+      try { await photos.add(await shrink(file), { owner, date: C.today() }); n++; } catch (err) {
+        failed = err?.name === 'QuotaExceededError' ? 'Der Speicher des Geräts ist voll.' : `„${file.name}“ ließ sich nicht speichern.`;
+      }
+    }
+    if (n) navigator.storage?.persist?.();
+    toast(failed || (n > 1 ? `${n} Fotos gespeichert` : 'Foto gespeichert'));
+    render();
+    // Offenes Tier aktualisieren, ohne Eingaben zu verwerfen
+    const grid = owner !== 'tank' && sheet.open && $(`[data-act=addphoto][data-owner="${owner}"]`, sheet) && $('.photos', sheet);
+    if (grid) { grid.outerHTML = photoGrid(photos.of(owner)); loadPhotos(sheet); }
+  };
+  i.click();
+}
+function openPhoto(id) {
+  const p = photos.items.find((x) => x.id === id);
+  if (!p) return;
+  const animal = store.entries.find((e) => e.id === p.owner);
+  openSheet(animal ? esc(animal.data.name) : 'Becken', `<img class="photo" data-photo="${esc(id)}" alt="Foto vom ${dateFull(p.date)}">
+    ${dateField(p.date)}
+    <label class="field"><span>Kommentar</span><textarea name="text" rows="2" maxlength="300">${esc(p.text)}</textarea></label>${saveBtn}
+    <button type="button" class="btn danger" data-act="askphoto" data-id="${esc(id)}">Foto löschen</button>`, (f) => {
+    const date = readDate(f);
+    if (!date) return BAD_DATE;
+    photos.update(id, { date, text: f.elements.text.value.trim() }).then(() => { render(); toast('Foto gespeichert'); }, () => toast(FAIL));
+    return '';
+  });
+}
+
+// ICP: erst einlesen, dann zur Kontrolle anzeigen, dann speichern
+let icpFile = 0;
+function openIcpImport() {
+  openSheet('Analyse einlesen', `<p>Wähle den Bericht deines Labors aus. Vor dem Speichern siehst du alle erkannten Werte.</p>
+    <button type="button" class="btn" data-act="icpfile">PDF oder CSV auswählen</button>
+    <label class="field"><span>Oder Text aus dem Bericht einfügen</span><textarea name="text" rows="6"></textarea></label>
+    <button class="btn soft">Text auswerten</button>`, (f) => {
+    const r = I.parseReport(f.elements.text.value, { today: C.today() });
+    if (!Object.keys(r.values).length) return 'Im Text wurden keine Messwerte gefunden. Er sollte Elementnamen und Zahlen enthalten.';
+    openIcpCheck(r);
+    return ' ';
+  });
+}
+function pickIcp() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = '.pdf,.csv,.txt,application/pdf,text/csv,text/plain';
+  i.onchange = async () => {
+    const file = i.files[0];
+    if (!file) return;
+    const run = ++icpFile;
+    const show = (msg) => { const el = $('.error', sheet); if (el) el.textContent = msg; };
+    toast('Bericht wird gelesen …');
+    try {
+      const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+      const text = pdf ? await I.pdfText(new Uint8Array(await file.arrayBuffer())) : await file.text();
+      if (run !== icpFile || !sheet.open) return;
+      const r = I.parseReport(text, { today: C.today(), csv: /\.csv$/i.test(file.name) });
+      hideToast();
+      if (Object.keys(r.values).length) openIcpCheck(r);
+      else show(text.trim() ? 'In der Datei wurden keine Messwerte erkannt.' : 'Das PDF enthält nur ein Bild. Bitte die Werte aus der Labor-Webseite kopieren und unten einfügen.');
+    } catch { hideToast(); show('Die Datei ließ sich nicht lesen. Du kannst den Text aus dem Bericht kopieren und unten einfügen.'); }
+  };
+  i.click();
+}
+/** r = {date, lab, values}; id = gespeicherte Analyse, die geändert wird */
+function openIcpCheck(r, id) {
+  const found = I.KEYS.filter((k) => r.values[k] !== undefined);
+  const rest = I.KEYS.filter((k) => r.values[k] === undefined);
+  const cell = (k) => field(I.ELEMENTS[k].name, k, r.values[k] === undefined ? '' : fmt(r.values[k], 4), I.ELEMENTS[k].unit);
+  openSheet(id ? 'Analyse ändern' : 'Werte prüfen', `${id ? '' : `<p><b>${found.length} Werte erkannt.</b> Bitte mit dem Bericht vergleichen, auch die Einheiten. 0 heißt nicht nachweisbar.</p>`}
+    <div class="pair"><label class="field"><span>Probenahme</span><input type="date" name="date" value="${r.date ?? ''}" max="${C.today()}"></label>${field('Labor', 'lab', r.lab, '', 'text')}</div>
+    <div class="pair">${found.map(cell).join('')}</div>
+    <details><summary>Fehlende Werte ergänzen</summary><div class="pair">${rest.map(cell).join('')}</div></details>
+    ${id ? '' : `<label class="check"><input type="checkbox" name="log" checked><span>Magnesium, Kalium, Strontium, Bor, Jod und Silikat auch in den Verlauf übernehmen</span></label>
+    <p class="muted small">KH und Calcium bleiben nur in der Analyse, damit sie deine Dosierempfehlung nicht verändern.</p>`}${saveBtn}`, (f) => {
+    const date = readDate(f);
+    if (!date) return 'Bitte das Datum der Probenahme eintragen.';
+    const values = {};
+    for (const k of I.KEYS) {
+      const raw = f.elements[k].value.trim();
+      if (!raw) continue;
+      values[k] = C.parseNumber(raw);
+      if (!(values[k] >= 0)) return `${I.ELEMENTS[k].name}: Das ist keine gültige Zahl.`;
+    }
+    const n = Object.keys(values).length;
+    if (!n) return 'Bitte mindestens einen Wert eintragen.';
+    const report = { ...(id && { id }), type: 'i', param: 'doc', date, value: n, data: { lab: f.elements.lab.value.trim(), values } };
+    const extra = f.elements.log?.checked ? I.asMeasurements(values, date, store.entries) : [];
+    return change([report, ...extra], [], 'Analyse gespeichert') ? '' : FAIL;
+  });
+}
+function openIcp(id) {
+  const e = store.entries.find((x) => x.id === id);
+  if (!e) return;
+  const s = store.settings;
+  const prev = reports(store.entries).find((x) => x.date < e.date);
+  const rows = (keys) => keys.map((k) => {
+    const v = e.data.values[k];
+    const r = I.rate(k, v, s);
+    const [lo, hi] = I.icpRange(k, s);
+    const old = prev?.data.values[k];
+    return `<tr><td>${I.ELEMENTS[k].name}<span class="muted small">${lo ? `${fmt(lo, 2)} bis ${fmt(hi, 2)}` : `bis ${fmt(hi, 2)}`} ${I.ELEMENTS[k].unit}</span></td>
+      <td><b class="${r ? 'off' : ''}">${v === 0 ? 'n. n.' : icpNum(v)}</b><span class="small ${r ? 'off' : 'muted'}">${['zu niedrig', '', 'zu hoch', 'deutlich zu hoch'][r + 1]}</span>
+      ${old === undefined ? '' : `<span class="muted small">zuvor ${old === 0 ? 'n. n.' : icpNum(old)}</span>`}</td></tr>`;
+  }).join('');
+  const keys = I.KEYS.filter((k) => e.data.values[k] !== undefined);
+  const off = keys.filter((k) => I.rate(k, e.data.values[k], s));
+  const fine = keys.filter((k) => !off.includes(k));
+  openSheet(icpTitle(e), `<p class="muted">Probe vom ${dateFull(e.date)}${prev ? `, verglichen mit ${dateFull(prev.date)}` : ''}</p>
+    ${off.length ? `<div><h3>Außerhalb des Bereichs</h3><table class="calc icp">${rows(off)}</table></div>` : '<p class="ok">Alle Werte im Bereich</p>'}
+    ${fine.length ? `<details${off.length ? '' : ' open'}><summary>Im Bereich (${fine.length})</summary><table class="calc icp">${rows(fine)}</table></details>` : ''}
+    <p class="muted small">Die Bereiche sind übliche Richtwerte. Maßgeblich sind Bericht und Empfehlung deines Labors, n. n. heißt nicht nachweisbar.</p>
+    <button type="button" class="btn soft" data-act="icpedit" data-id="${esc(id)}">Werte ändern</button>${deleteBtn(id, 'Analyse löschen')}`);
 }
 
 function openEdit(id) {
   const e = store.entries.find((x) => x.id === id);
   if (!e) return;
+  if (e.type === 'i') { openIcp(id); return; }
   if (e.type === 'n') {
     openSheet('Ereignis ändern', `${dateField(e.date)}${eventFields(e)}${saveBtn}${deleteBtn(id, 'Eintrag löschen')}`, (f) => {
       const date = readDate(f);
@@ -671,6 +875,8 @@ function pickFiles() {
     const tables = {};
     const unknown = [];
     let merged = null;
+    let photoCount = 0;
+    let photoError = false;
     for (const f of i.files) {
       const text = await f.text();
       if (text.trimStart().startsWith('{')) {
@@ -678,6 +884,7 @@ function pickFiles() {
           const d = JSON.parse(text);
           if (d.app !== 'aquacalc' || !Array.isArray(d.entries)) throw 0;
           merged = (merged ?? 0) + store.merge(d);
+          try { photoCount += await photos.import(d.photos); } catch { photoError = true; }
         } catch { unknown.push(f.name); }
       } else {
         const rows = parseCsv(text);
@@ -687,16 +894,22 @@ function pickFiles() {
     }
     if (sheet.open) sheet.close();
     if (Object.keys(tables).length) takeOver(tables);
-    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert.`); }
+    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert${photoCount ? `, ${photoCount} Fotos übernommen` : ''}.${photoError ? ' Nicht alle Fotos ließen sich speichern.' : ''}`); }
     if (unknown.length) toast(`Nicht erkannt: ${unknown.join(', ')}`);
   };
   i.click();
 }
-function downloadBackup() {
+async function downloadBackup() {
+  let pics = [];
+  if (photos.items.length) {
+    toast('Sicherung wird erstellt …');
+    try { pics = await photos.export(); } catch { toast('Die Fotos ließen sich nicht lesen. Es wurde keine Sicherung erstellt.'); return; }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([store.backup()], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([store.backup(pics)], { type: 'application/json' }));
   a.download = `aquacalc-${C.today()}.json`;
   a.click();
+  if (pics.length) toast(`Sicherung mit ${pics.length} ${pics.length === 1 ? 'Foto' : 'Fotos'} erstellt`);
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function copy(text, msg) {
@@ -733,7 +946,24 @@ const actions = {
   tool: (d) => { tools.setTool(d.v); render(); },
   toolopt: (d) => { tools.setOption(d.v); render(); },
   task: (d) => openTask(d.id),
-  animal: (d) => openAnimal(d.id),
+  animal: (d) => openAnimal(d.id, d.art),
+  catalog: () => openCatalog(),
+  cataloggroup: (d, b) => {
+    catalogGroup = d.v;
+    b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    drawCatalog();
+  },
+  species: (d) => openSpecies(d.id),
+  icp: (d) => openIcp(d.id),
+  icpnew: openIcpImport,
+  icpfile: pickIcp,
+  icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
+  addphoto: (d) => pickPhotos(d.owner),
+  morephotos: () => { photoLimit += 24; render(); },
+  photo: (d) => openPhoto(d.id),
+  askphoto: (d) => openSheet('Foto löschen?', '<p>Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</p><button class="btn danger">Endgültig löschen</button>', () => {
+    photos.remove(d.id).then(() => { render(); toast('Foto gelöscht'); }, () => toast('Das Foto ließ sich nicht löschen.'));
+  }),
   done(d) {
     const e = store.entries.find((x) => x.id === d.id);
     if (!e) return;
@@ -750,8 +980,8 @@ const actions = {
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
-  reset: () => openSheet('Alles löschen?', `<p>Einträge, Einstellungen und Verbindung werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
-    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); go('today'); }),
+  reset: () => openSheet('Alles löschen?', `<p>Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
   const out = $('#effect', sheet);
@@ -770,6 +1000,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('input', (ev) => {
   if (ev.target.closest('#calc')) calcOutput();
   if (ev.target.closest('#sheet')) effect();
+  if (ev.target.id === 'catalog-q') drawCatalog();
 });
 document.addEventListener('submit', (ev) => ev.preventDefault());
 main.addEventListener('change', (ev) => {
@@ -819,6 +1050,7 @@ let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (view === 'history') drawCharts(); } });
 
 render();
+photos.load().then(() => { if (photos.items.length) render(); }, () => {}); // ohne Datenbank läuft der Rest weiter
 if (store.broken) toast('Die gespeicherten Daten waren unlesbar und wurden beiseitegelegt.');
 if (!demo) {
   navigator.storage?.persist?.();

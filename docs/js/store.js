@@ -3,6 +3,7 @@
 // Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
 import { isIsoDate } from './calc.js';
 import { EXTRA_KEYS } from './reef.js';
+import { KEYS as ICP_KEYS } from './icp.js';
 
 const KEY = 'aquacalc.v1';
 
@@ -18,20 +19,22 @@ const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= 
 
 // Einträge mit Text (param ist immer 'doc'):
 //   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'note', text}}
-//   a = Tier      {date: eingesetzt am, value: Anzahl, data:{name, group, note, gone}}
+//   a = Tier      {date: eingesetzt am, value: Anzahl, data:{name, art, group, note, gone}}, art = Kennung im Artenkatalog
 //   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
+//   i = ICP       {date: Probenahme, value: Zahl der Werte, data:{lab, values}}, Einheiten siehe icp.js
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const GROUPS = { fish: 'Fische', coral: 'Korallen', other: 'Wirbellose und andere' };
 const DOCS = {
   n: (d) => ({ kind: d.kind === 'ww' ? 'ww' : 'note', text: text(d.text, 500) }),
-  a: (d) => ({ name: text(d.name, 80), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),
+  a: (d) => ({ name: text(d.name, 80), art: text(d.art, 60), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),
   r: (d) => ({ text: text(d.text, 80) }),
+  i: (d) => ({ lab: text(d.lab, 60), values: Object.fromEntries(ICP_KEYS.filter((k) => num(d.values?.[k])).map((k) => [k, d.values[k]])) }),
 };
 
 /** Prüft fremde Daten (Backup, Sync). Liefert null, wenn unbrauchbar. */
 export function cleanEntry(e) {
   if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 80) return null;
-  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'], n: ['doc'], a: ['doc'], r: ['doc'] }[e.type];
+  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'], n: ['doc'], a: ['doc'], r: ['doc'], i: ['doc'] }[e.type];
   if (!params?.includes(e.param) || !isIsoDate(e.date) || !num(e.value)) return null;
   const out = { id: e.id, type: e.type, param: e.param, date: e.date, value: e.value,
     updatedAt: num(e.updatedAt) ? e.updatedAt : 1 };
@@ -149,7 +152,7 @@ export function createStore({ storage = globalThis.localStorage, initial } = {})
       return changed;
     },
     payload: () => ({ settings: state.settings, entries: state.entries }),
-    backup: () => JSON.stringify({ app: 'aquacalc', version: 1, settings: state.settings, entries: state.entries }, null, 1),
+    backup: (photos = []) => JSON.stringify({ app: 'aquacalc', version: 1, settings: state.settings, entries: state.entries, photos }, null, 1),
     reset() { commit(fresh(), 'reset'); },
   };
 }
