@@ -23,6 +23,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/demo-photos.js` | Gezeichnete Beispielfotos für die Demo |
 | `docs/vendor/pdfjs/` | pdf.js 4.10.38 (Apache-2.0), wird erst beim Einlesen eines PDFs geladen |
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
+| `docs/js/tanks.js` | Mehrere Aquarien: je eigener Speicherstand, Sicherung und Einlesen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
 | `docs/js/app.js`, `chart.js` | Oberfläche |

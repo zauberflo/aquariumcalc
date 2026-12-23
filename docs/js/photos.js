@@ -1,6 +1,7 @@
 // Fotos liegen verkleinert in der IndexedDB dieses Geräts. Sie sind zu groß für localStorage und fürs
 // Google Sheet, deshalb gehen sie nur in die Sicherungsdatei und nicht in den Abgleich.
 import { isIsoDate } from './calc.js';
+import { MAIN } from './tanks.js';
 
 const MAX_SIDE = 1600;
 const wait = (req) => new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error); });
@@ -39,7 +40,8 @@ const fromBase64 = (s) => new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt
 export function createPhotos({ memory = false } = {}) {
   const urls = new Map();
   const blobs = new Map(); // nur im Demo-Modus
-  let items = [];
+  let all = []; // Fotos aller Aquarien
+  let tank = MAIN;
   let db;
   const table = async (mode) => { db ??= openDb(); return (await db).transaction('photos', mode).objectStore('photos'); };
   // Auf das Ende der Transaktion warten: Erst dann ist sicher gespeichert, auch bei fast vollem Speicher.
@@ -48,12 +50,15 @@ export function createPhotos({ memory = false } = {}) {
     fn(t);
     await new Promise((ok, no) => { t.transaction.oncomplete = ok; t.transaction.onabort = t.transaction.onerror = () => no(t.transaction.error); });
   };
-  const sort = () => items.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.added - a.added));
-  const meta = ({ id, owner, date, text, added }) => ({ id, owner, date, text, added });
+  const sort = () => all.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.added - a.added));
+  const meta = ({ id, tank: t = MAIN, owner, date, text, added }) => ({ id, tank: t, owner, date, text, added }); // ohne tank: aus der Zeit mit nur einem Aquarium
 
   const api = {
-    get items() { return items; },
-    of: (owner) => items.filter((p) => p.owner === owner),
+    /** Fotos des gewählten Aquariums */
+    get items() { return all.filter((p) => p.tank === tank); },
+    get count() { return all.length; },
+    use(id) { tank = id; },
+    of: (owner) => api.items.filter((p) => p.owner === owner),
     async load() {
       if (memory) return;
       // Per Cursor, damit nicht alle Bilder gleichzeitig im Speicher liegen
@@ -64,21 +69,21 @@ export function createPhotos({ memory = false } = {}) {
         req.onerror = () => no(req.error);
         req.onsuccess = () => { const c = req.result; if (!c) return ok(); list.push(meta(c.value)); c.continue(); };
       });
-      items = list; sort();
+      all = list; sort();
     },
     async put(photo) {
       if (memory) blobs.set(photo.id, photo.blob); else await write((t) => t.put(photo));
-      items = [...items.filter((p) => p.id !== photo.id), meta(photo)]; sort();
+      all = [...all.filter((p) => p.id !== photo.id), meta(photo)]; sort();
     },
-    add: (blob, { owner, date, text = '' }) => api.put({ id: crypto.randomUUID(), owner, date, text, added: Date.now(), blob }),
+    add: (blob, { owner, date, text = '', tank: t = tank }) => api.put({ id: crypto.randomUUID(), tank: t, owner, date, text, added: Date.now(), blob }),
     async blob(id) { return memory ? blobs.get(id) : (await wait((await table('readonly')).get(id)))?.blob; },
     async update(id, patch) {
-      const p = items.find((x) => x.id === id);
+      const p = all.find((x) => x.id === id);
       await api.put({ ...p, ...patch, blob: await api.blob(id) });
     },
     async remove(id) {
       if (memory) blobs.delete(id); else await write((t) => t.delete(id));
-      items = items.filter((p) => p.id !== id);
+      all = all.filter((p) => p.id !== id);
       if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
     },
     async url(id) {
@@ -87,20 +92,24 @@ export function createPhotos({ memory = false } = {}) {
     },
     async clear() {
       if (memory) blobs.clear(); else await write((t) => t.clear());
-      urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); items = [];
+      urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); all = [];
     },
+    async clearTank(id) { for (const p of all.filter((x) => x.tank === id)) await api.remove(p.id); },
     async export() {
       const out = [];
-      for (const p of items) { const b = await api.blob(p.id); if (b) out.push({ ...p, jpeg: await toBase64(b) }); }
+      for (const p of all) { const b = await api.blob(p.id); if (b) out.push({ ...p, jpeg: await toBase64(b) }); }
       return out;
     },
     /** Übernimmt Fotos aus einer Sicherung; vorhandene bleiben unverändert. */
-    async import(list) {
+    async import(list, target = tank) {
       let n = 0;
       for (const p of Array.isArray(list) ? list : []) {
         if (typeof p?.id !== 'string' || !p.id || p.id.length > 80 || typeof p.jpeg !== 'string' || !p.jpeg.startsWith('/9j/') || !isIsoDate(p.date)) continue;
-        if (items.some((x) => x.id === p.id)) continue;
-        await api.put({ id: p.id, owner: String(p.owner ?? '').slice(0, 80), date: p.date, text: String(p.text ?? '').slice(0, 300),
+        // Dieselbe Sicherung in ein zweites Aquarium eingelesen: eigene, aber wiedererkennbare Kennung
+        const taken = all.find((x) => x.id === p.id);
+        const id = taken && taken.tank !== target ? `${p.id.slice(0, 60)}@${target}` : p.id;
+        if (all.some((x) => x.id === id)) continue;
+        await api.put({ id, tank: target, owner: String(p.owner ?? '').slice(0, 80), date: p.date, text: String(p.text ?? '').slice(0, 300),
           added: Number(p.added) || 0, blob: fromBase64(p.jpeg) });
         n++;
       }

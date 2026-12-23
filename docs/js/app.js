@@ -1,7 +1,8 @@
 import * as C from './calc.js';
 import * as R from './reef.js';
-import { createStore, cleanSettings, GROUPS } from './store.js';
-import { convertLegacy, detectTable, parseCsv, withoutOverlap } from './legacy.js';
+import { cleanSettings, GROUPS } from './store.js';
+import { createTanks, memoryStorage, readBackup } from './tanks.js';
+import { convertLegacy, detectTable, parseCsv } from './legacy.js';
 import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
 import { lineChart } from './chart.js';
@@ -37,13 +38,29 @@ function ago(iso) {
 
 // --- Zustand ----------------------------------------------------------
 const demo = globalThis.AQUACALC_DEMO || new URLSearchParams(location.search).has('demo');
-const store = createStore(demo ? { initial: demoData() } : {});
+const tanks = createTanks(demo ? { storage: demoStorage() } : {});
+let store = tanks.store; // das gewählte Aquarium
 const photos = createPhotos({ memory: demo });
+photos.use(tanks.active);
+const NAMELESS = 'Mein Aquarium';
+const tankName = (s = store) => s.settings.name || NAMELESS;
 let view = 'today';
 let range = 90;
-let syncState = { busy: false, error: '', at: null };
+const syncStates = new WeakMap(); // je Aquarium
+const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null };
 const brand = (p) => (p === 'kh' ? store.settings.khBrand : store.settings.caBrand);
 
+function demoStorage() {
+  const m = memoryStorage();
+  const t = C.today();
+  const m2 = (p, back, value) => { const date = C.addDays(t, -back); return { id: `m:${p}:${date}`, type: 'm', param: p, date, value, updatedAt: 1 }; };
+  m.setItem('aquacalc.v1', JSON.stringify(demoData()));
+  m.setItem('aquacalc.v1.de000002', JSON.stringify({ settings: cleanSettings({ name: 'Nano', volume: 60, updatedAt: 1 }), entries: [
+    { id: 'd:both:1', type: 'd', param: 'both', date: C.addDays(t, -20), value: 1.5, updatedAt: 1 },
+    m2('kh', 9, 7.9), m2('kh', 2, 7.4), m2('ca', 9, 430), m2('ca', 2, 424), m2('temp', 2, 25.6),
+    { id: 'r:demo', type: 'r', param: 'doc', date: t, value: 7, data: { text: 'Scheiben putzen' }, updatedAt: 1 }] }));
+  return m;
+}
 function demoData() {
   const t = C.today();
   const entries = [];
@@ -64,7 +81,7 @@ function demoData() {
   doc('a', -200, 1, { name: 'Acropora millepora', art: 'acropora-millepora', group: 'coral', note: '', gone: '' });
   doc('i', -90, 6, { lab: 'Beispiellabor', values: { ca: 418, mg: 1320, k: 402, i: 61, zn: 6, cu: 2.1 } });
   doc('i', -15, 10, { lab: 'Beispiellabor', values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
-  return { settings: cleanSettings({ updatedAt: 1 }), entries };
+  return { settings: cleanSettings({ name: 'Wohnzimmer', updatedAt: 1 }), entries };
 }
 
 // --- Ansichten --------------------------------------------------------
@@ -126,6 +143,7 @@ const views = {
       <span class="muted small">${e.data.gone ? `bis ${dateFull(e.data.gone)}` : `seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
     const gone = animals.filter((e) => e.data.gone);
     return `
+      ${tankCard()}
       <section class="card stack"><h2>Aufgaben</h2>
         ${all.length ? `<ul class="log plain">${all.map(taskRow).join('')}</ul>` : '<p class="muted">Zum Beispiel Wasserwechsel alle 14 Tage oder Osmosefilter alle 6 Monate.</p>'}
         <p class="muted small">Fällige Aufgaben stehen unter „Heute“. Mitteilungen am Sperrbildschirm verschickt die App nicht.</p>
@@ -146,7 +164,8 @@ const views = {
     const s = store.settings;
     return `
       <form class="card stack" data-settings>
-        <h2>Becken</h2>
+        <h2>Aquarium</h2>
+        ${field('Name', 'name', s.name, '', 'text').replace('maxlength="60"', `maxlength="40" placeholder="${NAMELESS}"`)}
         ${field('Volumen', 'volume', input(s.volume), 'Liter netto')}
         <div class="pair">${field('Wunsch-KH', 'khTarget', input(s.khTarget), 'dKH')}${field('Wunsch-Calcium', 'caTarget', input(s.caTarget), 'mg/l')}</div>
         <label class="field"><span>Gemeinsame Dosis richtet sich nach</span><select name="strategy">
@@ -188,7 +207,7 @@ const views = {
       </form>
       ${syncCard()}
       <section class="card stack"><h2>Daten</h2>
-        <p class="muted small">Alles liegt in diesem Browser. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll. Fotos gehen nie in den Abgleich, nur in die Sicherung.</p>
+        <p class="muted small">Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll. Fotos gehen nie in den Abgleich, nur in die Sicherung.</p>
         <div class="btns"><button class="btn soft" data-act="backup">Sicherung speichern</button>
         <button class="btn soft" data-act="import">Datei einlesen</button></div>
         <p class="muted small">Einlesen geht mit einer Sicherung oder mit CSV-Dateien der alten App (KH, Ca, Setup).</p>
@@ -259,14 +278,96 @@ function loadPhotos(root) {
   });
 }
 
+// --- Aquarien ---
+const dueCount = (s) => R.tasks(s.entries, C.today()).filter((e) => e.left <= 0).length;
+function tankRows() {
+  return `<ul class="log plain tanks">${tanks.list.map(({ id, store: s }) => {
+    const kh = C.measurements(s.entries, 'kh').at(-1);
+    const due = dueCount(s);
+    return `<li><button type="button" class="pick" data-act="tankopen" data-id="${id}" aria-current="${id === tanks.active}"><span><b>${esc(tankName(s))}</b>
+      <span class="muted small">${id === tanks.active ? 'Ausgewählt · ' : ''}${fmt(s.settings.volume)} Liter${kh ? ` · KH ${val('kh', kh.value)} ${ago(kh.date)}` : ''}</span>
+      ${due ? `<span class="small off">${due} ${due === 1 ? 'Aufgabe' : 'Aufgaben'} fällig</span>` : ''}</span></button>
+      <button type="button" class="btn soft" data-act="tankedit" data-id="${id}" aria-label="${esc(tankName(s))} bearbeiten">Bearbeiten</button></li>`;
+  }).join('')}</ul>`;
+}
+const newTankBtn = '<button type="button" class="btn soft" data-act="tankedit">Weiteres Aquarium anlegen</button>';
+const tankCard = () => `<section class="card stack"><h2>${tanks.list.length > 1 ? 'Aquarien' : 'Aquarium'}</h2>${tankRows()}<div>${newTankBtn}</div></section>`;
+
+function openTank(id) {
+  if (id === tanks.active) { sheet.close(); return; }
+  try { tanks.open(id); } catch { toast('Wechsel fehlgeschlagen: Der Speicher des Browsers ist voll oder gesperrt.'); return; }
+  showTank();
+}
+/** Zeigt das gewählte Aquarium; Reste des vorigen (Rückgängig, offenes Blatt) verschwinden. */
+function showTank() {
+  hideToast();
+  icpFile++;
+  if (sheet.open) sheet.close();
+  store = tanks.store;
+  watch(store);
+  photos.use(tanks.active);
+  photoLimit = 12;
+  go(view === 'more' || view === 'history' ? view : 'today');
+  queueSync(100);
+}
+function openTankForm(id) {
+  const t = tanks.list.find((x) => x.id === id);
+  const s = t?.store.settings;
+  const first = t && s.updatedAt === 0 && !t.store.entries.length;
+  openSheet(first ? 'Aquarium einrichten' : t ? 'Aquarium bearbeiten' : 'Weiteres Aquarium', `
+    ${field('Name', 'name', s?.name ?? '', '', 'text').replace('maxlength="60"', 'maxlength="40" placeholder="Zum Beispiel Wohnzimmer"')}
+    ${field('Volumen', 'volume', t && !first ? input(s.volume) : '', 'Liter netto')}
+    ${t ? '' : `<label class="check"><input type="checkbox" name="copy" checked><span>Lösungen, Wunschwerte und Bereiche von „${esc(tankName())}“ übernehmen</span></label>`}
+    <button class="btn">${t ? 'Speichern' : 'Anlegen'}</button>
+    ${t && tanks.list.length > 1 ? `<button type="button" class="btn danger" data-act="tankdelete" data-id="${id}">Aquarium löschen</button>` : ''}`, (f) => {
+    const name = f.elements.name.value.trim();
+    const volume = C.parseNumber(f.elements.volume.value);
+    if (!t && !name) return 'Bitte einen Namen eingeben.';
+    if (!(volume > 0)) return 'Bitte das Volumen in Litern eingeben.';
+    try {
+      if (t) {
+        t.store.saveSettings({ name, volume });
+        toast('Gespeichert');
+        render();
+      } else {
+        tanks.open(tanks.create({ ...(f.elements.copy.checked && store.settings), name, volume }));
+        showTank();
+        go('today');
+        toast(`${name} ist angelegt`);
+      }
+    } catch { return 'Nicht gespeichert: Der Speicher des Browsers ist voll oder gesperrt.'; }
+    return '';
+  });
+}
+function askDeleteTank(id) {
+  const t = tanks.list.find((x) => x.id === id);
+  openSheet(`${esc(tankName(t.store))} löschen?`, `<p>Alle Einträge, Fotos und Einstellungen dieses Aquariums werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.${t.store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => {
+    const name = tankName(t.store);
+    try { tanks.remove(id); } catch { return 'Löschen fehlgeschlagen.'; }
+    showTank();
+    toast(`${name} ist gelöscht`);
+    photos.clearTank(id).catch(() => toast('Die Fotos ließen sich nicht löschen.'));
+    return '';
+  });
+}
+
 const taskCard = (due) => (due.length ? `<section class="card wide"><h2>Heute fällig</h2><ul class="log plain">${due.map(taskRow).join('')}</ul></section>` : '');
 
 function welcome() {
-  return `<section class="card stack wide"><h2>Willkommen bei AquaCalc</h2>
+  const s = store.settings;
+  if (s.updatedAt === 0 && !store.entries.length) {
+    return `<section class="card stack wide"><h2>Willkommen bei AquaCalc</h2>
+      <p>Die App begleitet dein Riffaquarium: Wasserwerte, Dosierung, Aufgaben, Tiere und Fotos. Ein Konto brauchst du nicht, alles bleibt auf diesem Gerät.</p>
+      <div class="btns"><button class="btn" data-act="tankedit" data-id="${tanks.active}">Aquarium einrichten</button>
+      <button class="btn soft" data-act="takeover">Vorhandene Daten einlesen</button></div></section>`;
+  }
+  return `<section class="card stack wide"><h2>Los geht’s mit ${esc(tankName())}</h2>
     <p>Aus zwei Messungen von KH und Calcium berechnet die App, wie viel dein Becken verbraucht und wie viel du täglich dosieren solltest.</p>
     <div class="btns"><button class="btn" data-act="add" data-type="d">Pumpendosis eintragen</button>
-    <button class="btn soft" data-act="takeover">Daten der alten App übernehmen</button></div>
-    <p class="muted small">Eingestellt sind ${fmt(store.settings.volume)} Liter und ${esc(store.settings.khBrand)} / ${esc(store.settings.caBrand)}. Das änderst du im Setup.</p></section>`;
+    <button class="btn soft" data-act="takeover">Vorhandene Daten einlesen</button></div>
+    <p class="small">Eingestellt sind ${fmt(s.volume)} Liter und die Lösungen ${esc(s.khBrand)} und ${esc(s.caBrand)}. Nutzt du andere, passe Namen und Bedarf im Setup an, sonst stimmt die Dosis nicht.</p>
+    <div><button class="btn soft" data-view="more">Setup öffnen</button></div></section>`;
 }
 
 function heroEmpty(list, t) {
@@ -388,40 +489,45 @@ function syncCard() {
   const s = store.sync;
   if (s?.url) {
     return `<section class="card stack"><h2>Abgleich mit Google Sheet</h2>
-      ${syncState.error ? `<div class="note warn"><b>Abgleich fehlgeschlagen.</b> ${esc(syncState.error)}</div>` : '<p class="ok">Verbunden</p>'}
+      ${syncState().error ? `<div class="note warn"><b>Abgleich fehlgeschlagen.</b> ${esc(syncState().error)}</div>` : '<p class="ok">Verbunden</p>'}
       <div class="btns"><button class="btn soft" data-act="sync">Jetzt abgleichen</button>
       <button class="btn soft" data-act="takeover">Alte Tabs übernehmen</button>
       <button class="btn soft" data-act="pair">Weiteres Gerät koppeln</button></div>
       <div><button class="btn danger" data-act="disconnect">Verbindung trennen</button></div></section>`;
   }
   return `<section class="card stack"><h2>Abgleich mit Google Sheet</h2>
-    <p>Hält mehrere Geräte auf demselben Stand und übernimmt die Daten der alten App. Dafür läuft ein kleines Skript in deinem eigenen Sheet.</p>
+    <p>Hält mehrere Geräte auf demselben Stand und übernimmt die Daten der alten App. Dafür läuft ein kleines Skript in deinem eigenen Sheet.${tanks.list.length > 1 ? ' Jedes Aquarium braucht ein eigenes Sheet.' : ''}</p>
     <div><button class="btn soft" data-act="connect">Einrichten</button></div></section>`;
 }
 
-let syncTimer;
-const queueSync = (ms = 1500) => { clearTimeout(syncTimer); syncTimer = setTimeout(runSync, ms); };
-async function runSync() {
-  const conf = store.sync;
+const syncTimers = new Map();
+function queueSync(ms = 1500, s = store) {
+  clearTimeout(syncTimers.get(s));
+  syncTimers.set(s, setTimeout(() => runSync(s), ms));
+}
+async function runSync(s = store) {
+  const conf = s.sync;
   if (!conf?.url || demo) return;
-  if (syncState.busy) { queueSync(); return; }
-  syncState = { ...syncState, busy: true };
+  if (syncState(s).busy) { queueSync(1500, s); return; }
+  syncStates.set(s, { ...syncState(s), busy: true });
   renderSync();
   try {
-    const res = await Sync.call(conf, { action: 'sync', ...store.payload() });
-    if (store.sync?.url === conf.url) store.merge(res, 'sync');
-    syncState = { busy: false, error: '', at: new Date() };
+    const res = await Sync.call(conf, { action: 'sync', ...s.payload() });
+    // Inzwischen getrennt oder gelöscht: nichts mehr schreiben
+    if (s.sync?.url === conf.url && tanks.list.some((t) => t.store === s)) s.merge(res, 'sync');
+    syncStates.set(s, { busy: false, error: '', at: new Date() });
   } catch (err) {
-    syncState = { ...syncState, busy: false, error: err.message };
+    syncStates.set(s, { ...syncState(s), busy: false, error: err.message });
   }
   renderSync();
 }
 function renderSync() {
   const b = $('#sync');
+  const st = syncState();
   b.hidden = !store.sync?.url;
-  b.classList.toggle('err', !!syncState.error && !syncState.busy);
-  b.textContent = syncState.busy ? 'Gleicht ab …' : syncState.error ? 'Nicht abgeglichen'
-    : syncState.at ? `Abgeglichen ${syncState.at.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}` : 'Abgleichen';
+  b.classList.toggle('err', !!st.error && !st.busy);
+  b.textContent = st.busy ? 'Gleicht ab …' : st.error ? 'Nicht abgeglichen'
+    : st.at ? `Abgeglichen ${st.at.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}` : 'Abgleichen';
 }
 
 // --- Darstellung ------------------------------------------------------
@@ -433,7 +539,11 @@ function render() {
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-  $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', tank: 'Becken', more: 'Setup' }[view];
+  const many = tanks.list.length > 1;
+  $('#tankswitch').hidden = !many;
+  $('#tankswitch').textContent = tankName();
+  $('#tankswitch').setAttribute('aria-label', `Aquarium wechseln, ausgewählt: ${tankName()}`);
+  $('#title').textContent = { today: many ? 'Heute' : store.settings.name || 'AquaCalc', history: 'Verlauf', calc: 'Rechner', tank: 'Becken', more: 'Setup' }[view];
   renderSync();
   $('#setup').toggleAttribute('data-on', view === 'more');
   loadPhotos(main);
@@ -488,12 +598,13 @@ function toast(msg, undo) {
 
 /** Speichert und bietet Rückgängig an. */
 function change(list, removeIds, msg) {
+  const own = store; // Rückgängig gilt immer für dieses Aquarium
   const before = new Map(store.entries.map((e) => [e.id, e]));
   try { store.save(list, removeIds); } catch { toast('Speichern fehlgeschlagen: Der Speicher des Browsers ist voll oder gesperrt.'); return false; }
   const after = new Map(store.entries.map((e) => [e.id, e]));
   const restore = [...before.values()].filter((e) => after.get(e.id) !== e);
   const added = [...after.keys()].filter((id) => !before.has(id));
-  toast(msg, () => store.save(restore, added));
+  toast(msg, () => own.save(restore, added));
   return true;
 }
 
@@ -702,13 +813,14 @@ async function photoDate(file) {
 // Gewählte Fotos verkleinern und speichern
 function pickPhotos(owner) {
   const i = document.createElement('input');
+  const tank = tanks.active;
   i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
   i.onchange = async () => {
     toast(i.files.length > 1 ? 'Fotos werden gespeichert …' : 'Foto wird gespeichert …');
     let n = 0;
     let failed = '';
     for (const file of i.files) {
-      try { await photos.add(await shrink(file), { owner, date: await photoDate(file) }); n++; } catch (err) {
+      try { await photos.add(await shrink(file), { owner, tank, date: await photoDate(file) }); n++; } catch (err) {
         failed = err?.name === 'QuotaExceededError' ? 'Der Speicher des Geräts ist voll.' : `„${file.name}“ ließ sich nicht speichern.`;
       }
     }
@@ -870,14 +982,24 @@ function openConnect() {
     const text = f.elements.url.value.trim();
     const conf = Sync.readPairingCode(text) ?? (Sync.isScriptUrl(text) ? { url: text, key } : null);
     if (!conf) return 'Die Adresse muss mit https://script.google.com/ beginnen und auf /exec enden.';
+    const other = tanks.list.find((t) => t.store !== store && t.store.sync?.url === conf.url);
+    if (other) return `Dieses Sheet gehört schon zu „${tankName(other.store)}“. Jedes Aquarium braucht ein eigenes, sonst vermischen sich die Werte.`;
     connect(conf, f);
     return 'Verbindung wird geprüft …';
   });
 }
 async function connect(conf, form) {
+  const own = store;
   try {
     const legacy = await Sync.call(conf, { action: 'legacy' });
-    store.setSync(conf);
+    if (store !== own) return; // inzwischen das Aquarium gewechselt
+    if (!own.entries.length) {
+      // Neues Gerät: Einstellungen aus dem Sheet gelten vor den eben erst eingetippten
+      const remote = await Sync.call(conf, { action: 'sync', entries: [] });
+      if (store !== own) return;
+      if (remote.settings) own.saveSettings({ ...remote.settings, name: remote.settings.name || own.settings.name });
+    }
+    own.setSync(conf);
     if (sheet.contains(form)) sheet.close();
     await runSync();
     render();
@@ -911,13 +1033,14 @@ function takeOver(tables) {
 async function startTakeover() {
   if (store.sync?.url) {
     toast('Alte Tabs werden gelesen …');
-    try { takeOver(await Sync.call(store.sync, { action: 'legacy' })); } catch (err) { toast(err.message); }
+    const own = store;
+    try { const old = await Sync.call(own.sync, { action: 'legacy' }); if (store === own) takeOver(old); } catch (err) { toast(err.message); }
     return;
   }
-  openSheet('Alte Daten übernehmen', `<p><b>Mit Google Sheet verbinden.</b> Einmal einrichten, danach gleicht sich alles automatisch ab.</p>
-    <button type="button" class="btn" data-act="connect">Verbinden</button>
-    <p><b>Oder CSV-Dateien einlesen.</b> In der alten App unter „Diagnose &amp; Backup“ KH und Ca herunterladen, dann beide zusammen auswählen.</p>
-    <button type="button" class="btn soft" data-act="import">CSV auswählen</button>`);
+  openSheet('Daten einlesen', `<p><b>Sicherung oder CSV-Dateien.</b> Eine Sicherung aus AquaCalc oder die CSV-Dateien der alten Fassung (KH und Ca zusammen auswählen).</p>
+    <button type="button" class="btn" data-act="import">Datei auswählen</button>
+    <p><b>Oder mit Google Sheet verbinden.</b> Einmal einrichten, danach gleicht sich alles automatisch ab.</p>
+    <button type="button" class="btn soft" data-act="connect">Verbinden</button>`);
 }
 function pickFiles() {
   const i = document.createElement('input');
@@ -925,24 +1048,14 @@ function pickFiles() {
   i.onchange = async () => {
     const tables = {};
     const unknown = [];
-    let merged = null;
-    let photoCount = 0;
-    let photoError = false;
-    let hint = '';
+    const found = [];
     for (const f of i.files) {
       const text = await f.text();
       if (text.trimStart().startsWith('{')) {
         try {
-          const d = JSON.parse(text);
-          const transfer = d.app === 'aquacalc-import'; // aus AquaCalculator, siehe legacy.js
-          if ((d.app !== 'aquacalc' && !transfer) || !Array.isArray(d.entries)) throw 0;
-          if (transfer) {
-            const r = withoutOverlap(store.entries, d.entries);
-            merged = (merged ?? 0) + store.merge({ entries: r.entries });
-            if (r.waiting.length) hint = ' KH und Calcium fehlen noch: Lies zuerst deine bisherigen AquaCalc-Daten ein und danach diese Datei noch einmal.';
-            else if (r.skipped) hint = ` ${r.skipped} Werte für KH und Calcium ausgelassen, weil sie sich mit deinen überschneiden.`;
-          } else merged = (merged ?? 0) + store.merge(d);
-          try { photoCount += await photos.import(d.photos); } catch { photoError = true; }
+          const parts = readBackup(JSON.parse(text));
+          if (!parts) throw 0;
+          found.push(...parts);
         } catch { unknown.push(f.name); }
       } else {
         const rows = parseCsv(text);
@@ -952,19 +1065,49 @@ function pickFiles() {
     }
     if (sheet.open) sheet.close();
     if (Object.keys(tables).length) takeOver(tables);
-    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert${photoCount ? `, ${photoCount} Fotos übernommen` : ''}.${photoError ? ' Nicht alle Fotos ließen sich speichern.' : ''}${hint}`); }
+    else if (found.length) restoreParts(tanks.plan(found.sort((a, b) => a.transfer - b.transfer))); // Übernahmen zuletzt, sie richten sich nach vorhandenen Werten
     if (unknown.length) toast(`Nicht erkannt: ${unknown.join(', ')}`);
   };
   i.click();
 }
+/** Liest Aquarien aus Sicherungen ein und fragt nach, wenn unklar ist, wohin sie gehören. */
+async function restoreParts(parts) {
+  const open = parts.find((p) => p.target === 'ask');
+  if (open) {
+    const name = open.part.settings?.name;
+    openSheet('Wohin mit den Daten?', `<p>${typeof name === 'string' && name ? `Die Sicherung von „${esc(name)}“` : 'Die Sicherung'} enthält ${open.part.entries.length} ${open.part.entries.length === 1 ? 'Eintrag' : 'Einträge'}. Beim Einlesen in ein vorhandenes Aquarium gilt pro Tag der neuere Messwert.</p>
+      <label class="field"><span>Einlesen in</span><select name="target">${options([['new', 'Neues Aquarium'], ...tanks.list.map((t) => [t.id, esc(tankName(t.store))])], open.part.uid ? 'new' : tanks.active)}</select></label>
+      <button class="btn">Einlesen</button>`, (f) => { open.target = f.elements.target.value; sheet.close(); restoreParts(parts); return ' '; });
+    return;
+  }
+  let changed = 0;
+  let hint = '';
+  let pics = 0;
+  let id = tanks.active;
+  let error = '';
+  for (const { part, target } of parts) {
+    try {
+      const r = tanks.restore(part, target);
+      changed += r.changed;
+      if (r.waiting) hint = ' KH und Calcium fehlen noch: Lies zuerst deine bisherigen AquaCalc-Daten ein und danach diese Datei noch einmal.';
+      else if (r.skipped) hint = ` ${r.skipped} Werte für KH und Calcium ausgelassen, weil sie sich mit deinen überschneiden.`;
+      if (part === parts[0].part) id = r.id;
+      try { pics += await photos.import(part.photos, r.id); } catch { error = ' Nicht alle Fotos ließen sich speichern.'; }
+    } catch { error = ' Nicht alles ließ sich speichern, der Speicher des Browsers ist voll oder gesperrt.'; }
+  }
+  try { tanks.open(id); } catch { /* bleibt beim bisherigen */ }
+  showTank();
+  go('today');
+  toast(`Sicherung eingelesen, ${changed} Einträge geändert${pics ? `, ${pics} Fotos übernommen` : ''}.${error}${hint}`);
+}
 async function downloadBackup() {
   let pics = [];
-  if (photos.items.length) {
+  if (photos.count) {
     toast('Sicherung wird erstellt …');
     try { pics = await photos.export(); } catch { toast('Die Fotos ließen sich nicht lesen. Es wurde keine Sicherung erstellt.'); return; }
   }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([store.backup(pics)], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([tanks.backup(pics)], { type: 'application/json' }));
   a.download = `aquacalc-${C.today()}.json`;
   a.click();
   if (pics.length) toast(`Sicherung mit ${pics.length} ${pics.length === 1 ? 'Foto' : 'Fotos'} erstellt`);
@@ -1032,15 +1175,19 @@ const actions = {
   activate: (d) => change(C.newDose(store.entries, C.today(), Number(d.dose)), [], `Dosis ${fmt(Number(d.dose))} ml gilt ab heute. Pumpe umstellen!`),
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], `${fmt(Number(d.ml))} ml gebucht`),
   sync: () => runSync().then(render),
+  tanks: () => openSheet('Aquarien', `${tankRows()}${newTankBtn}`),
+  tankopen: (d) => openTank(d.id),
+  tankedit: (d) => openTankForm(d.id),
+  tankdelete: (d) => askDeleteTank(d.id),
   connect: openConnect,
   copyscript: () => copy(syncScript(store.sync.key), 'Skript kopiert'),
   pair: () => copy(Sync.pairingCode(store.sync), 'Kopplungscode kopiert. Am anderen Gerät unter Setup → Einrichten einfügen.'),
-  disconnect: () => openSheet('Verbindung trennen?', '<p>Die Daten bleiben auf diesem Gerät und im Sheet erhalten.</p><button class="btn">Trennen</button>', () => { store.setSync(null); syncState = { busy: false, error: '', at: null }; }),
+  disconnect: () => openSheet('Verbindung trennen?', '<p>Die Daten bleiben auf diesem Gerät und im Sheet erhalten.</p><button class="btn">Trennen</button>', () => { store.setSync(null); syncStates.delete(store); }),
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
-  reset: () => openSheet('Alles löschen?', `<p>Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
-    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
+  reset: () => openSheet('Alles löschen?', `<p>${tanks.list.length > 1 ? `Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen` : 'Einträge, Fotos, Einstellungen und Verbindung'} werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${tanks.list.some((t) => t.store.sync?.url) ? ' Google Sheets bleiben unverändert.' : ''}</p>
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { tanks.clear(); showTank(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
   const hint = $('#refhint', sheet);
@@ -1074,12 +1221,12 @@ main.addEventListener('change', (ev) => {
   if (/^(own|ref):/.test(name)) { saveRef(f, name.split(':')[1]); return; }
   if (name.includes(':')) { saveRange(f, name.split(':')[1]); return; }
   const optional = ['mgFactor', 'saltKh', 'saltCa', 'saltMg'].includes(name);
-  const text = ['strategy', 'khBrand', 'caBrand'].includes(name);
+  const text = ['strategy', 'khBrand', 'caBrand', 'name'].includes(name);
   const v = text ? value.trim() : optional && !value.trim() ? 0 : C.parseNumber(value);
   const err = $('.error', f);
-  if (text ? !v : !(v > 0 || (optional && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
+  if (text ? !v && name !== 'name' : !(v > 0 || (optional && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
   err.textContent = '';
-  try { store.saveSettings({ [name]: v }); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
+  try { store.saveSettings({ [name]: v }); toast('Gespeichert'); if (name === 'name') $('#tankswitch').textContent = tankName(); } catch { toast('Speichern fehlgeschlagen.'); }
 });
 
 function saveSetup(patch) {
@@ -1117,11 +1264,17 @@ function saveRange(f, p) {
   if (ok) saveSetup({ ranges: { ...store.settings.ranges, [p]: [lo, hi] } });
 }
 
-store.subscribe((source) => {
-  // Im Setup nicht neu zeichnen, solange dort getippt wird
-  if (!(view === 'more' && source === 'local')) render();
-  if (source === 'local') queueSync();
-});
+const watched = new WeakSet();
+function watch(s) {
+  if (watched.has(s)) return;
+  watched.add(s);
+  s.subscribe((source) => {
+    // Im Setup nicht neu zeichnen, solange dort getippt wird
+    if (s === store && !(view === 'more' && source === 'local')) render();
+    if (source === 'local') queueSync(1500, s);
+  });
+}
+tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); }
 });
@@ -1132,7 +1285,7 @@ addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidt
 render();
 if (demo) import('./demo-photos.js').then((m) => m.addDemoPhotos(photos, store.entries.find((e) => e.data?.group === 'coral').id, C.today())).then(render, () => {});
 photos.load().then(() => { if (photos.items.length) render(); }, () => {}); // ohne Datenbank läuft der Rest weiter
-if (store.broken) toast('Die gespeicherten Daten waren unlesbar und wurden beiseitegelegt.');
+if (tanks.list.some((t) => t.store.broken)) toast('Die gespeicherten Daten waren unlesbar und wurden beiseitegelegt.');
 if (!demo) {
   navigator.storage?.persist?.();
   navigator.serviceWorker?.register('sw.js').catch(() => {});
