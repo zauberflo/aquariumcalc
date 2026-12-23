@@ -41,6 +41,8 @@ export const ELEMENTS = {
   se: E('Selen', 'Se', 'µg/l', 0, 6, 'Selenium'),
   al: E('Aluminium', 'Al', 'µg/l', 0, 30, 'Aluminum'),
   as: E('Arsen', 'As', 'µg/l', 0, 3, 'Arsenic'),
+  sc: E('Scandium', 'Sc', 'µg/l', 0, 5),
+  rb: E('Rubidium', 'Rb', 'µg/l', 80, 150),
   sb: E('Antimon', 'Sb', 'µg/l', 0, 5, 'Antimony'),
   sn: E('Zinn', 'Sn', 'µg/l', 0, 5, 'Tin'),
   pb: E('Blei', 'Pb', 'µg/l', 0, 1, 'Lead'),
@@ -56,6 +58,13 @@ export const ELEMENTS = {
   zr: E('Zirkonium', 'Zr', 'µg/l', 0, 2.2, 'Zirconium'),
 };
 export const KEYS = Object.keys(ELEMENTS);
+export const GROUPS = [
+  ['Grundwerte', ['sal', 'kh']],
+  ['Mengenelemente', ['ca', 'mg', 'k', 'na', 'cl', 's', 'so4', 'sr', 'b', 'br', 'f']],
+  ['Nährstoffe', ['no3', 'no2', 'po4', 'p', 'si']],
+  ['Spurenelemente', ['i', 'li', 'ba', 'mo', 'v', 'zn', 'ni', 'mn', 'fe', 'cu', 'co', 'cr', 'se', 'rb', 'sc']],
+  ['Mögliche Schadstoffe', ['al', 'as', 'sb', 'sn', 'pb', 'cd', 'hg', 'ag', 'be', 'bi', 'la', 'ti', 'tl', 'w', 'zr']],
+];
 export const icpRange = (key, s) => (EXTRA[key] && EXTRA[key].unit === ELEMENTS[key].unit ? rangeOf(key, s) : ELEMENTS[key].range);
 
 /** -1 zu niedrig, 0 im Bereich, 1 zu hoch, 2 mehr als das Doppelte der Obergrenze */
@@ -73,6 +82,8 @@ export const asMeasurements = (values, date, entries) => Object.entries(TO_LOG)
 
 const LABS = [['Oceamo', /oceamo/i], ['Fauna Marin', /fauna\s?marin/i], ['ATI', /\bATI\b|atiaquaristik/], ['Triton', /triton/i],
   ['Aquaforest', /aquaforest/i], ['Reef Zlements', /reef\s?zlements/i], ['Tropic Marin', /tropic\s?marin/i], ['ICP-Analysis', /icp-analysis/i]];
+
+export const LAB_NAMES = LABS.map(([name]) => name);
 
 const NUM = String.raw`\d+(?:[.,]\d+)?`;
 const UNIT = String.raw`(?:mg|[µμu]g|ng|g)\s?\/\s?(?:[lL]|kg)\b|ppm\b|ppb\b|°?\s?dKH|psu\b|‰`;

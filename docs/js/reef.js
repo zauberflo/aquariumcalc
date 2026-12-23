@@ -1,6 +1,6 @@
 // Weitere Wasserwerte, Umrechnungen und Rechner – reine Funktionen, kein DOM, kein Speicher.
 // Die Dosierrechnung für KH und Calcium steht in calc.js und bleibt davon unberührt.
-import { PARAMS, addDays, daysBetween } from './calc.js';
+import { PARAMS, addDays, daysBetween, parseNumber } from './calc.js';
 
 // range = üblicher Bereich im Riffbecken (im Setup änderbar), limits = Grenze für die Tippfehler-Rückfrage
 export const EXTRA = {
@@ -18,7 +18,28 @@ export const EXTRA = {
   sr: { name: 'Strontium', unit: 'mg/l', digits: 1, step: 0.5, range: [7, 9], limits: [0, 30] },
   b: { name: 'Bor', unit: 'mg/l', digits: 1, step: 0.1, range: [4, 5.5], limits: [0, 20] },
   i: { name: 'Jod', unit: 'µg/l', digits: 0, step: 5, range: [50, 80], limits: [0, 300] },
+  nh3: { name: 'Ammoniak', unit: 'mg/l', digits: 3, step: 0.01, range: [0, 0.02], limits: [0, 2] },
+  f: { name: 'Fluor', unit: 'mg/l', digits: 2, step: 0.1, range: [0.9, 1.6], limits: [0, 5] },
+  br: { name: 'Brom', unit: 'mg/l', digits: 0, step: 1, range: [55, 75], limits: [0, 150] },
+  li: { name: 'Lithium', unit: 'µg/l', digits: 0, step: 10, range: [150, 350], limits: [0, 2000] },
+  ba: { name: 'Barium', unit: 'µg/l', digits: 1, step: 1, range: [5, 50], limits: [0, 300] },
+  mo: { name: 'Molybdän', unit: 'µg/l', digits: 1, step: 1, range: [8, 20], limits: [0, 200] },
+  v: { name: 'Vanadium', unit: 'µg/l', digits: 2, step: 0.5, range: [1, 10], limits: [0, 100] },
+  zn: { name: 'Zink', unit: 'µg/l', digits: 1, step: 1, range: [2, 10], limits: [0, 300] },
+  mn: { name: 'Mangan', unit: 'µg/l', digits: 2, step: 0.1, range: [0, 2], limits: [0, 50] },
+  fe: { name: 'Eisen', unit: 'µg/l', digits: 1, step: 1, range: [0, 5], limits: [0, 300] },
+  ni: { name: 'Nickel', unit: 'µg/l', digits: 1, step: 1, range: [0, 6], limits: [0, 100] },
+  co: { name: 'Cobalt', unit: 'µg/l', digits: 2, step: 0.1, range: [0, 2], limits: [0, 50] },
+  cu: { name: 'Kupfer', unit: 'µg/l', digits: 1, step: 1, range: [0, 6], limits: [0, 1000] },
+  al: { name: 'Aluminium', unit: 'µg/l', digits: 0, step: 5, range: [0, 30], limits: [0, 1000] },
 };
+/** Gliederung für Eingabe, Verlauf und Setup. */
+export const EXTRA_GROUPS = [
+  ['Grundwerte', ['temp', 'sal', 'ph', 'orp']],
+  ['Nährstoffe', ['no3', 'po4', 'no2', 'nh4', 'nh3', 'si']],
+  ['Mengenelemente', ['mg', 'k', 'sr', 'b', 'br', 'f']],
+  ['Spurenelemente', ['i', 'li', 'ba', 'mo', 'v', 'zn', 'mn', 'fe', 'ni', 'co', 'cu', 'al']],
+];
 export const EXTRA_KEYS = Object.keys(EXTRA);
 export const info = (p) => PARAMS[p] ?? EXTRA[p];
 
@@ -65,6 +86,31 @@ export function salinity(kind, value, T) {
         : salinityFromConductivity(value, 25);
   if (!(S >= 2 && S <= 42)) return null; // Gültigkeitsbereich der Formeln
   return { psu: S, sg: relativeDensity(S), dens: density(S, T) / 1000, cond: conductivity(S, 25) };
+}
+
+// --- Messgeräte -------------------------------------------------------
+// Geräte und Tests, die etwas anderes anzeigen als die Einheit der App. how = Rechenweg zum Anzeigen.
+// Faktoren laut Hanna: Phosphor × 3,066 (HI736), Nitrit-Stickstoff × 3,29 (HI764).
+const M = (id, name, unit, to, how, limits) => ({ id, name, unit, to, how, limits });
+export const METERS = {
+  po4: [M('hi736', 'Hanna HI736', 'ppb Phosphor', (v) => (v * 3.066) / 1000, '× 3,066 ÷ 1000', [0, 200])],
+  no2: [M('hi764', 'Hanna HI764', 'ppb Nitrit-Stickstoff', (v) => (v * 3.29) / 1000, '× 3,29 ÷ 1000', [0, 200])],
+  no3: [M('no3n', 'Test für Nitrat-Stickstoff', 'mg/l NO₃-N', (v) => v * 4.4268, '× 4,427', [0, 100])],
+  kh: [M('hi755', 'Hanna HI755', 'ppm CaCO₃', (v) => v / 17.848, '÷ 17,85', [0, 300])],
+  sal: [M('sg', 'Refraktometer, relative Dichte', 'ohne Einheit, z. B. 1,026', (v) => salinity('sg', v, 25)?.psu ?? NaN, 'bei 25 °C', [1, 1.04]),
+    M('dens', 'Aräometer, Dichte', 'g/cm³ bei 25 °C', (v) => salinity('dens', v, 25)?.psu ?? NaN, 'bei 25 °C', [1, 1.04]),
+    M('cond', 'Leitwertmessgerät', 'mS/cm bei 25 °C', (v) => salinity('cond', v, 25)?.psu ?? NaN, 'bei 25 °C', [5, 65])],
+  i: [M('mg', 'Test in mg/l', 'mg/l', (v) => v * 1000, '× 1000', [0, 1])],
+};
+export const meterFor = (p, s) => METERS[p]?.find((m) => m.id === s.meters?.[p]) ?? null;
+
+/** Abgelesenen Text in die Einheit der App umrechnen, danach gilt die Korrektur mit der Referenzlösung. */
+export function reading(p, raw, s) {
+  const shown = parseNumber(raw);
+  const meter = meterFor(p, s);
+  const outside = !!meter && !(shown >= meter.limits[0] && shown <= meter.limits[1]);
+  const value = !meter ? shown : outside ? NaN : Number(meter.to(shown).toFixed(info(p).digits + 1));
+  return { shown, meter, value, stored: value >= 0 ? corrected(p, value, s) : NaN };
 }
 
 /** Umrechnungen mit festem Faktor; to = von der ersten in die zweite Einheit. */
