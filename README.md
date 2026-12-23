@@ -13,6 +13,8 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | Datei | Aufgabe |
 |---|---|
 | `docs/js/calc.js` | Rechenlogik, reine Funktionen |
+| `docs/js/reef.js` | Weitere Wasserwerte, Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
+| `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
@@ -27,3 +29,9 @@ weg, sobald die Daten übernommen sind.
 
 `Verbrauch = Pumpe + Einzelgaben − Wertänderung × ml pro Einheit`, zwischen den letzten zwei
 Messtagen. Einzelgaben gelten als nach der Messung des Tages gegeben.
+
+Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
+PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
+
+Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
+damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.

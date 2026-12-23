@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <title>AquaCalc</title>
-<meta name="description" content="KH- und Calcium-Verbrauch im Riffaquarium berechnen und richtig dosieren.">
+<meta name="description" content="Riffaquarium im Griff: Wasserwerte, Dosierung, Rechner, Aufgaben und Tiere.">
 <meta name="theme-color" content="#e8f0f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#061a26" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="AquaCalc">
@@ -19,6 +19,7 @@
   <img src="icons/icon-192.png" alt="" width="36" height="36">
   <h1 id="title">AquaCalc</h1>
   <button id="sync" class="sync" data-act="sync" hidden></button>
+  <button id="setup" class="gear" data-view="more" aria-label="Setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
 </header>
 <main id="main"></main>
 <nav class="nav" aria-label="Bereiche">
@@ -26,7 +27,7 @@
   <button data-view="history"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 8-9M3 21h18"/></svg>Verlauf</button>
   <button class="add" data-act="add" aria-label="Eintrag hinzufügen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Eintragen</span></button>
   <button data-view="calc"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/></svg>Rechner</button>
-  <button data-view="more"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Setup</button>
+  <button data-view="tank"><svg viewBox="0 0 24 24"><path d="M3 12c3-5 9-6 13-2l4-3v10l-4-3c-4 4-10 3-13-2Z"/><path d="M8 11.5h.01"/></svg>Becken</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <div id="toast" class="toast" role="status" popover="manual" hidden></div>

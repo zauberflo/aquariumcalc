@@ -2,6 +2,7 @@
 // Zusammenführen (Sync, Import) gewinnt die neuere Fassung. Gelöschtes bleibt als
 // Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
 import { isIsoDate } from './calc.js';
+import { EXTRA_KEYS } from './reef.js';
 
 const KEY = 'aquacalc.v1';
 
@@ -9,17 +10,32 @@ export const DEFAULTS = {
   volume: 572, khBrand: 'Oceamo Duo KH', caBrand: 'Oceamo Duo Ca',
   khFactor: 10, caFactor: 14.2, khTarget: 7.5, caTarget: 420,
   strategy: 'mean', updatedAt: 0,
+  // Weitere Werte: welche gemessen werden, eigene Bereiche, Salz laut Packung, optionale Mg-Lösung
+  active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
 };
 
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
 
+// Einträge mit Text (param ist immer 'doc'):
+//   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'note', text}}
+//   a = Tier      {date: eingesetzt am, value: Anzahl, data:{name, group, note, gone}}
+//   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+export const GROUPS = { fish: 'Fische', coral: 'Korallen', other: 'Wirbellose und andere' };
+const DOCS = {
+  n: (d) => ({ kind: d.kind === 'ww' ? 'ww' : 'note', text: text(d.text, 500) }),
+  a: (d) => ({ name: text(d.name, 80), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),
+  r: (d) => ({ text: text(d.text, 80) }),
+};
+
 /** Prüft fremde Daten (Backup, Sync). Liefert null, wenn unbrauchbar. */
 export function cleanEntry(e) {
   if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 80) return null;
-  const params = { m: ['kh', 'ca'], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'] }[e.type];
+  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'], n: ['doc'], a: ['doc'], r: ['doc'] }[e.type];
   if (!params?.includes(e.param) || !isIsoDate(e.date) || !num(e.value)) return null;
   const out = { id: e.id, type: e.type, param: e.param, date: e.date, value: e.value,
     updatedAt: num(e.updatedAt) ? e.updatedAt : 1 };
+  if (DOCS[e.type]) out.data = DOCS[e.type](e.data && typeof e.data === 'object' ? e.data : {});
   if (e.deleted === true) out.deleted = true;
   return out;
 }
@@ -30,6 +46,13 @@ export function cleanSettings(s) {
   for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget']) if (num(s[k], 0.01)) out[k] = s[k];
   for (const k of ['khBrand', 'caBrand']) if (typeof s[k] === 'string' && s[k].trim()) out[k] = s[k].trim().slice(0, 60);
   if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
+  for (const k of ['saltPer', 'mgFactor']) if (num(s[k], 0.01)) out[k] = s[k];
+  if (Array.isArray(s.active)) out.active = EXTRA_KEYS.filter((k) => s.active.includes(k));
+  out.ranges = {};
+  for (const k of EXTRA_KEYS) {
+    const r = s.ranges?.[k];
+    if (Array.isArray(r) && num(r[0]) && num(r[1]) && r[0] < r[1]) out.ranges[k] = [r[0], r[1]];
+  }
   if (num(s.updatedAt)) out.updatedAt = s.updatedAt;
   return out;
 }
@@ -48,7 +71,8 @@ export function mergeEntries(a, b) {
 // Pro Tag und Parameter gibt es genau einen Messwert und eine Pumpendosis –
 // der Schlüssel sorgt dafür, dass ein zweiter Eintrag den ersten ersetzt.
 export const entryId = (type, param, date) =>
-  type === 'x' ? `x:${param}:${date}:${crypto.randomUUID().slice(0, 8)}` : `${type}:${param}:${date}`;
+  type === 'x' ? `x:${param}:${date}:${crypto.randomUUID().slice(0, 8)}`
+    : param === 'doc' ? `${type}:${crypto.randomUUID()}` : `${type}:${param}:${date}`;
 
 const fresh = () => ({ settings: { ...DEFAULTS }, entries: [], sync: null });
 

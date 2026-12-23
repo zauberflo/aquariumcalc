@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as R from '../docs/js/reef.js';
+import * as C from '../docs/js/calc.js';
+import { cleanEntry, cleanSettings, DEFAULTS } from '../docs/js/store.js';
+import { call } from '../docs/js/sync.js';
+
+const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} statt ${b}`);
+
+test('Dichte und Salinität treffen die UNESCO-Prüfwerte', () => {
+  near(R.density(0, 5), 999.96675, 1e-4);
+  near(R.density(35, 5), 1027.67547, 1e-4);
+  near(R.density(35, 25), 1023.34306, 1e-4);
+  near(R.salinityFromConductivity(42.914, 15), 35, 1e-3);
+});
+
+test('Umrechnung hin und zurück', () => {
+  const r = R.salinity('psu', 35, 25);
+  near(r.sg, 1.0264, 1e-4);
+  near(r.cond, 53, 0.1);
+  for (const k of ['sg', 'dens', 'cond']) near(R.salinity(k, r[k], 25).psu, 35, 1e-3);
+  assert.equal(R.salinity('dens', 35, 25), null);
+});
+
+test('Reinsalze: Gramm aus den Molmassen', () => {
+  near(R.raise('kh', 'nahco3', 7, 8, 100).grams, 3.0, 0.01);
+  near(R.raise('ca', 'cacl2', 400, 410, 100).grams, 3.668, 0.01);
+  near(R.raise('mg', 'mgcl2', 1250, 1350, 100).grams, 83.6, 0.1);
+  const n = R.raise('no3', 'nano3', 0, 5, 572);
+  near(n.grams, 3.92, 0.01); near(n.ml, 78.4, 0.1); assert.equal(n.days, 3);
+});
+
+test('Nährstoffe senken, Salz und Salinität', () => {
+  near(R.dilute(10, 9).once, 0.1, 1e-9);
+  assert.equal(R.dilute(10, 5).times, 4); // 0,8⁴ = 0,41 ≤ 0,5 < 0,8³
+  assert.equal(R.dilute(10, 0), null);
+  assert.equal(R.saltFor(10, 35, 38), 380);
+  near(R.adjustSalinity(36, 35, 360, 38).liters, 10, 1e-9);
+  assert.equal(R.adjustSalinity(33, 35, 100, 38).days, 2);
+});
+
+test('Aufgaben: Erledigtes zählt ab heute weiter', () => {
+  const e = cleanEntry({ id: 'r:1', type: 'r', param: 'doc', date: '2026-12-01', value: 14, data: { text: ' Wasserwechsel ' } });
+  assert.equal(R.tasks([e], '2026-12-05')[0].left, -4);
+  assert.deepEqual(R.nextTask(e, '2026-12-05'), { id: 'r:1', type: 'r', param: 'doc', date: '2026-12-19', value: 14, data: { text: 'Wasserwechsel' } });
+  assert.equal(R.nextTask({ ...e, value: 0 }, '2026-12-05'), null);
+});
+
+test('Alte Einstellungen bleiben und bekommen Vorgaben', () => {
+  const s = cleanSettings({ volume: 300, updatedAt: 5 });
+  assert.equal(s.volume, 300);
+  assert.deepEqual(s.active, DEFAULTS.active);
+  assert.deepEqual(cleanSettings({ ranges: { mg: [1300, 1200], no3: [0, 5] }, active: ['x', 'mg'] }).ranges, { no3: [0, 5] });
+});
+
+test('Neue Einträge verändern die Dosierrechnung nicht', () => {
+  const S = { volume: 500, khFactor: 10, caFactor: 14, khTarget: 7.5, caTarget: 420, strategy: 'mean' };
+  const e = (type, param, date, value) => ({ id: `${type}${param}${date}`, type, param, date, value, updatedAt: 1, data: {} });
+  const base = [e('d', 'both', '2026-12-11', 10), e('m', 'kh', '2026-12-01', 7.5), e('m', 'kh', '2026-12-11', 7.3)];
+  const more = [...base, e('m', 'mg', '2026-11-01', 1300), e('a', 'doc', '2025-01-01', 2), e('n', 'doc', '2026-12-05', 50), e('r', 'doc', '2027-01-01', 7)];
+  assert.deepEqual(C.recommend(more, S, '2026-12-12'), C.recommend(base, S, '2026-12-12'));
+  assert.deepEqual(C.newDose(more, '2026-12-11', 12), C.newDose(base, '2026-12-11', 12));
+});
+
+test('Texte überstehen die festen Spalten des Google-Skripts', async () => {
+  const e = cleanEntry({ id: 'a:1', type: 'a', param: 'doc', date: '2026-01-01', value: 2, data: { name: 'Doktor "Blau"', group: 'fish' }, updatedAt: 3 });
+  const columns = async (_u, o) => ({ json: async () => ({ ok: true, entries: JSON.parse(o.body).entries
+    .map(({ id, type, param, date, value, updatedAt }) => ({ id, type, param, date, value, updatedAt, deleted: false })) }) });
+  const res = await call({ url: 'x', key: 'k' }, { action: 'sync', entries: [e] }, columns);
+  assert.deepEqual(cleanEntry(res.entries[0]), e);
+});

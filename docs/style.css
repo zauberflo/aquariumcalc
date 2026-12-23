@@ -31,6 +31,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .top img { border-radius: 9px; }
 .top h1 { font-size: 1.375rem; font-weight: 700; flex: 1; }
 .sync { border: 0; background: none; color: var(--muted); font-size: .875rem; min-height: 44px; padding: 0 4px; }
+.gear { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; }
+.gear svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.gear[data-on] { color: var(--accent); }
 .sync.err { color: var(--bad); font-weight: 600; }
 
 main { max-width: 1040px; margin: auto; padding: 0 16px; display: grid; gap: 14px; }
@@ -92,12 +95,15 @@ details[open] summary::after { transform: rotate(90deg); }
 /* Umschalter */
 .seg { display: flex; background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: 13px; padding: 3px; }
 .seg button { flex: 1; min-height: 42px; border: 0; background: none; border-radius: 10px; font-weight: 600; font-size: .9375rem; padding: 0 8px; }
+.seg4 button, dialog .seg button { padding: 0 4px; font-size: .875rem; }
 .seg button[aria-pressed=true] { background: var(--raised); box-shadow: 0 1px 3px rgb(5 30 45 / .18); }
 
 /* Diagramm */
 .chart { position: relative; margin-top: 8px; min-height: 190px; }
 .chart svg { display: block; touch-action: pan-y; border-radius: 8px; }
 .grid { stroke: var(--line); } .tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.band { fill: color-mix(in srgb, var(--good) 14%, transparent); }
+.swatch { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; background: color-mix(in srgb, var(--good) 22%, transparent); }
 .target { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .dash { display: inline-block; width: 18px; border-top: 1.5px dashed var(--muted); vertical-align: middle; margin-right: 6px; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -111,6 +117,28 @@ details[open] summary::after { transform: rotate(90deg); }
 .log button { width: 100%; min-height: 52px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left;
   display: grid; grid-template-columns: 3.4em 1fr auto; align-items: center; gap: 8px; padding: 6px 0; }
 .log b { font-variant-numeric: tabular-nums; }
+.log.plain button { grid-template-columns: 1fr; }
+.log.plain button > span > .small { display: block; }
+.log.plain h3, .card h3 { font-size: .875rem; color: var(--muted); }
+.log.plain li { overflow-wrap: anywhere; }
+.task { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.task button { border-top: 0; }
+.task .btn { width: auto; flex: none; min-height: 44px; padding: 6px 14px; }
+.off { color: var(--warn); font-weight: 600; }
+.log > li:first-child > button, .log > .task:first-child { border-top: 0; }
+
+/* Weitere Werte */
+.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 16px 12px; }
+.tiles li { display: grid; gap: 1px; align-content: start; }
+.tile { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+.tile small { font-size: .875rem; font-weight: 600; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips label { position: relative; }
+.chips input { position: absolute; opacity: 0; inset: 0; }
+.chips span { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 13px; background: var(--sunk); font-weight: 600; font-size: .9375rem; }
+.chips input:checked + span { background: var(--accent); color: var(--on-accent); }
+.chips input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+form:has([name=kind] [value=note]:checked) .only-ww { display: none; }
 .key.both { background: linear-gradient(90deg, var(--kh) 50%, var(--ca) 50%); }
 
 /* Formulare */

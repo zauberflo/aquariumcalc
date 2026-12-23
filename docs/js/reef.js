@@ -1,0 +1,123 @@
+// Weitere Wasserwerte, Umrechnungen und Rechner – reine Funktionen, kein DOM, kein Speicher.
+// Die Dosierrechnung für KH und Calcium steht in calc.js und bleibt davon unberührt.
+import { PARAMS, addDays, daysBetween } from './calc.js';
+
+// range = üblicher Bereich im Riffbecken (im Setup änderbar), limits = Grenze für die Tippfehler-Rückfrage
+export const EXTRA = {
+  temp: { name: 'Temperatur', unit: '°C', digits: 1, step: 0.1, range: [24, 26.5], limits: [15, 35] },
+  sal: { name: 'Salinität', unit: 'PSU', digits: 1, step: 0.1, range: [34, 36], limits: [20, 45] },
+  mg: { name: 'Magnesium', unit: 'mg/l', digits: 0, step: 10, range: [1250, 1400], limits: [800, 2000] },
+  no3: { name: 'Nitrat', unit: 'mg/l', digits: 2, step: 0.5, range: [1, 10], limits: [0, 100] },
+  po4: { name: 'Phosphat', unit: 'mg/l', digits: 3, step: 0.01, range: [0.02, 0.1], limits: [0, 2] },
+  ph: { name: 'pH', unit: '', digits: 2, step: 0.1, range: [7.9, 8.4], limits: [7, 9] },
+  k: { name: 'Kalium', unit: 'mg/l', digits: 0, step: 5, range: [380, 420], limits: [200, 600] },
+  no2: { name: 'Nitrit', unit: 'mg/l', digits: 3, step: 0.01, range: [0, 0.1], limits: [0, 5] },
+  nh4: { name: 'Ammonium', unit: 'mg/l', digits: 2, step: 0.01, range: [0, 0.1], limits: [0, 5] },
+  si: { name: 'Silikat', unit: 'mg/l', digits: 2, step: 0.05, range: [0, 0.3], limits: [0, 10] },
+  sr: { name: 'Strontium', unit: 'mg/l', digits: 1, step: 0.5, range: [7, 9], limits: [0, 30] },
+  b: { name: 'Bor', unit: 'mg/l', digits: 1, step: 0.1, range: [4, 5.5], limits: [0, 20] },
+  i: { name: 'Jod', unit: 'µg/l', digits: 0, step: 5, range: [50, 80], limits: [0, 300] },
+};
+export const EXTRA_KEYS = Object.keys(EXTRA);
+export const info = (p) => PARAMS[p] ?? EXTRA[p];
+
+export const rangeOf = (p, s) => s.ranges?.[p] ?? EXTRA[p].range;
+/** -1 = zu niedrig, 0 = im Bereich, 1 = zu hoch */
+export function rating(p, value, s) {
+  const [lo, hi] = rangeOf(p, s);
+  return value < lo ? -1 : value > hi ? 1 : 0;
+}
+
+// --- Salinität --------------------------------------------------------
+const poly = (c, x) => c.reduceRight((sum, k) => sum * x + k, 0);
+
+/** Dichte in kg/m³ bei Normaldruck (UNESCO EOS-80). */
+export function density(S, T) {
+  const w = poly([999.842594, 6.793952e-2, -9.09529e-3, 1.001685e-4, -1.120083e-6, 6.536332e-9], T);
+  const a = poly([8.24493e-1, -4.0899e-3, 7.6438e-5, -8.2467e-7, 5.3875e-9], T);
+  const b = poly([-5.72466e-3, 1.0227e-4, -1.6546e-6], T);
+  return w + a * S + b * S ** 1.5 + 4.8314e-4 * S * S;
+}
+/** Praktische Salinität aus der Leitfähigkeit in mS/cm (PSS-78). */
+export function salinityFromConductivity(C, T) {
+  const rt = poly([0.6766097, 2.00564e-2, 1.104259e-4, -6.9698e-7, 1.0031e-9], T);
+  const r = Math.sqrt(C / (42.914 * rt));
+  return poly([0.008, -0.1692, 25.3851, 14.0941, -7.0261, 2.7081], r)
+    + ((T - 15) / (1 + 0.0162 * (T - 15))) * poly([0.0005, -0.0056, -0.0066, -0.0375, 0.0636, -0.0144], r);
+}
+function solve(fn, goal, lo, hi) { // fn steigt monoton
+  if (!(goal >= fn(lo) && goal <= fn(hi))) return NaN;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (fn(mid) < goal) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+export const conductivity = (S, T) => solve((c) => salinityFromConductivity(c, T), S, 1, 120);
+export const relativeDensity = (S) => density(S, 25) / density(0, 25); // 25 °C/25 °C, wie am Refraktometer
+
+/** Rechnet eine Salinitätsangabe in alle anderen um. kind: psu | sg | dens | cond */
+export function salinity(kind, value, T) {
+  const S = kind === 'psu' ? value
+    : kind === 'sg' ? solve(relativeDensity, value, 0, 50)
+      : kind === 'dens' ? solve((s) => density(s, T) / 1000, value, 0, 50)
+        : salinityFromConductivity(value, 25);
+  if (!(S >= 2 && S <= 42)) return null; // Gültigkeitsbereich der Formeln
+  return { psu: S, sg: relativeDensity(S), dens: density(S, T) / 1000, cond: conductivity(S, 25) };
+}
+
+/** Umrechnungen mit festem Faktor; to = von der ersten in die zweite Einheit. */
+export const UNITS = {
+  kh: { name: 'Karbonathärte', from: 'dKH', out: [['mmol/l', (v) => v / 2.8, 2], ['mg/l CaCO₃', (v) => v * 17.848, 0]] },
+  mmol: { name: 'Alkalinität', from: 'mmol/l', out: [['dKH', (v) => v * 2.8, 1]] },
+  no3n: { name: 'Nitrat-Stickstoff', from: 'mg/l NO₃-N', out: [['mg/l Nitrat', (v) => v * 4.4268, 2]] },
+  p: { name: 'Phosphor', from: 'µg/l P (ppb)', out: [['mg/l Phosphat', (v) => (v * 3.0662) / 1000, 3]] },
+  po4: { name: 'Phosphat', from: 'mg/l PO₄', out: [['µg/l P (ppb)', (v) => (v / 3.0662) * 1000, 0]] },
+  f: { name: 'Temperatur', from: '°F', out: [['°C', (v) => ((v - 32) * 5) / 9, 1]] },
+};
+
+// --- Zugaben ----------------------------------------------------------
+// perLiter = Gramm Salz für +1 Einheit in 1 Liter, aus den Molmassen.
+// maxStep = vorsichtige Obergrenze für die Änderung pro Tag.
+export const SALTS = {
+  kh: [{ id: 'nahco3', name: 'Natriumhydrogencarbonat (Natron)', perLiter: 0.084007 / 2.8 }],
+  ca: [{ id: 'cacl2', name: 'Calciumchlorid-Dihydrat', perLiter: 0.147014 / 40.078 }],
+  mg: [{ id: 'mgcl2', name: 'Magnesiumchlorid-Hexahydrat', perLiter: 0.203302 / 24.305 }],
+  no3: [{ id: 'nano3', name: 'Natriumnitrat', perLiter: 0.084995 / 62.005, stock: 50 },
+    { id: 'kno3', name: 'Kaliumnitrat', perLiter: 0.101103 / 62.005, stock: 50 }],
+  po4: [{ id: 'kh2po4', name: 'Kaliumdihydrogenphosphat', perLiter: 0.136086 / 94.971, stock: 5 }],
+};
+export const MAX_STEP = { kh: PARAMS.kh.maxStep, ca: PARAMS.ca.maxStep, mg: 50, no3: 2, po4: 0.02, sal: 1 };
+
+const daysFor = (diff, p) => Math.max(1, Math.ceil(diff / MAX_STEP[p] - 1e-9));
+
+/** Gramm Reinsalz, um einen Wert anzuheben; bei Nährstoffen zusätzlich ml einer Stammlösung. */
+export function raise(p, saltId, from, to, volume) {
+  const salt = SALTS[p].find((x) => x.id === saltId) ?? SALTS[p][0];
+  const grams = (to - from) * volume * salt.perLiter;
+  return { salt, grams, days: daysFor(to - from, p), ml: salt.stock ? (grams / salt.stock) * 1000 : null };
+}
+
+/** Wasserwechsel, um einen Nährstoff zu senken (neues Wasser enthält nichts davon). */
+export function dilute(from, to, share = 0.2) {
+  if (!(to > 0 && to < from)) return null;
+  return { once: 1 - to / from, share, times: Math.ceil(Math.log(to / from) / Math.log(1 - share) - 1e-9) };
+}
+
+/** Salzmenge in Gramm; saltPer = Gramm je Liter für 35 PSU laut Packung. */
+export const saltFor = (liters, psu, saltPer) => (liters * saltPer * psu) / 35;
+
+export function adjustSalinity(from, to, volume, saltPer) {
+  const days = daysFor(Math.abs(to - from), 'sal');
+  return to >= from
+    ? { up: true, grams: saltFor(volume, to - from, saltPer), days }
+    : { up: false, liters: volume * (1 - to / from), days };
+}
+
+// --- Aufgaben ---------------------------------------------------------
+// Eintrag {type:'r', date: nächster Termin, value: Abstand in Tagen (0 = einmalig), data:{text}}
+export const tasks = (entries, today) => entries.filter((e) => e.type === 'r')
+  .map((e) => ({ ...e, left: daysBetween(today, e.date) }))
+  .sort((a, b) => a.left - b.left || a.data.text.localeCompare(b.data.text, 'de'));
+/** Nächster Termin zählt ab heute, damit sich Verspätetes nicht aufstaut. */
+export const nextTask = (e, today) => (e.value > 0 ? { id: e.id, type: 'r', param: 'doc', date: addDays(today, e.value), value: e.value, data: e.data } : null);

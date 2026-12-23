@@ -1,9 +1,11 @@
 import * as C from './calc.js';
-import { createStore, cleanSettings } from './store.js';
+import * as R from './reef.js';
+import { createStore, cleanSettings, GROUPS } from './store.js';
 import { convertLegacy, detectTable, parseCsv } from './legacy.js';
 import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
 import { lineChart } from './chart.js';
+import { createTools } from './tools.js';
 
 const { PARAMS } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -15,12 +17,13 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const fmt = (n, digits = 1, min = 0) =>
   new Intl.NumberFormat('de-AT', { maximumFractionDigits: digits, minimumFractionDigits: min, useGrouping: false }).format(n);
 const signed = (n, d = 1) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), d);
-const val = (p, n) => fmt(n, p === 'kh' ? 2 : 0, p === 'kh' ? 1 : 0);
-const input = (n) => (n === undefined || n === null ? '' : fmt(n, 2));
+const val = (p, n) => (R.EXTRA[p] ? fmt(n, R.EXTRA[p].digits) : fmt(n, p === 'kh' ? 2 : 0, p === 'kh' ? 1 : 0));
+const input = (n) => (n === undefined || n === null ? '' : fmt(n, 3));
 const utc = (iso) => new Date(iso + 'T00:00:00Z');
 const dfmt = (opt) => (iso) => new Intl.DateTimeFormat('de-AT', { timeZone: 'UTC', ...opt }).format(utc(iso));
 const dateShort = dfmt({ day: 'numeric', month: 'numeric' });
 const dateLong = dfmt({ day: 'numeric', month: 'long' });
+const dateFull = dfmt({ day: 'numeric', month: 'long', year: 'numeric' });
 const monthName = dfmt({ month: 'long', year: 'numeric' });
 function ago(iso) {
   const d = C.daysBetween(iso, C.today());
@@ -46,6 +49,13 @@ function demoData() {
   [7.6, 7.5, 7.3, 7.4, 7.2, 7.5, 7.6, 7.5, 7.3].forEach((v, i) => add('m', 'kh', 63 - i * 7.75 | 0, v));
   [424, 420, 416, 412, 415, 421, 424, 420, 412].forEach((v, i) => add('m', 'ca', 63 - i * 7.75 | 0, v));
   add('x', 'kh', 32, 15); add('x', 'ca', 32, 20);
+  const extra = { temp: [25.1, 25.4, 25.2], sal: [34.8, 35.1, 34.9], mg: [1290, 1310, 1240], no3: [6, 8, 12], po4: [0.05, 0.07, 0.06], ph: [8.1, 8.2, 8.1] };
+  for (const [p, list] of Object.entries(extra)) list.forEach((v, i) => add('m', p, 29 - i * 14, v));
+  const doc = (type, days, value, data) => entries.push({ id: `${type}:demo${entries.length}`, type, param: 'doc', date: C.addDays(t, days), value, data, updatedAt: 1 });
+  doc('n', -20, 57, { kind: 'ww', text: '' });
+  doc('r', 0, 7, { text: 'KH und Calcium messen' }); doc('r', 5, 14, { text: 'Wasserwechsel' }); doc('r', 40, 90, { text: 'Osmosefilter tauschen' });
+  doc('a', -400, 2, { name: 'Falscher Clownfisch', group: 'fish', note: 'Paar', gone: '' });
+  doc('a', -200, 1, { name: 'Acropora millepora', group: 'coral', note: '', gone: '' });
   return { settings: cleanSettings({ updatedAt: 1 }), entries };
 }
 
@@ -56,20 +66,26 @@ const views = {
     const list = store.entries;
     const t = C.today();
     if (!list.length) return welcome();
+    const due = R.tasks(list, t).filter((e) => e.left <= 0);
+    const extras = extraCard(list, s);
+    if (!list.some((e) => PARAMS[e.param] || e.param === 'both')) return `${taskCard(due)}${welcome()}${extras}`;
     const rec = C.recommend(list, s, t);
     const warnings = C.setupWarnings(s);
     return `
       ${warnings.length ? `<div class="note warn wide"><b>Setup prüfen.</b> ${warnings.map(esc).join(' ')}</div>` : ''}
+      ${taskCard(due)}
       ${rec ? hero(rec) : heroEmpty(list, t)}
       ${['kh', 'ca'].map((p) => paramCard(p, list, s, t)).join('')}
+      ${extras}
       ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
       ${balanceCard(C.balance(list, t))}`;
   },
 
   history() {
     const from = range ? C.addDays(C.today(), -range) : '';
-    const list = store.entries.filter((e) => e.date >= from);
-    const order = { m: 0, x: 1, d: 2 };
+    const list = store.entries.filter((e) => e.date >= from && !['a', 'r'].includes(e.type));
+    const order = { m: 0, x: 1, d: 2, n: 3 };
+    const more = R.EXTRA_KEYS.filter((p) => list.some((e) => e.param === p));
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
     let month = '';
@@ -85,22 +101,34 @@ const views = {
       ${['kh', 'ca'].map((p) => `<section class="card ${p}"><div class="row"><h2><i class="key"></i>${PARAMS[p].name} in ${PARAMS[p].unit}</h2>
         <span class="muted small"><i class="dash"></i>Wunsch ${val(p, p === 'kh' ? store.settings.khTarget : store.settings.caTarget)}</span></div>
         <div class="chart" data-chart="${p}"><p class="muted">Keine Messungen in diesem Zeitraum.</p></div></section>`).join('')}
+      ${more.map((p) => { const [lo, hi] = R.rangeOf(p, store.settings); return `<section class="card"><div class="row"><h2>${unitName(p)}</h2>
+        <span class="muted small"><i class="swatch"></i>Bereich ${val(p, lo)} bis ${val(p, hi)}</span></div><div class="chart" data-chart="${p}"></div></section>`; }).join('')}
       <section class="card wide"><h2>Logbuch</h2>
         ${log ? `<ul class="log">${log}</ul>` : '<p class="muted">Keine Einträge in diesem Zeitraum.</p>'}</section>`;
   },
 
-  calc() {
-    const s = store.settings;
-    const last = C.measurements(store.entries, calcParam).at(-1)?.value;
-    const target = calcParam === 'kh' ? s.khTarget : s.caTarget;
+  calc: () => tools.html(),
+
+  tank() {
+    const t = C.today();
+    const list = store.entries;
+    const all = R.tasks(list, t);
+    const animals = list.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, 'de'));
+    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}"><span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
+      <span class="muted small">${e.data.gone ? `bis ${dateFull(e.data.gone)}` : `seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
+    const gone = animals.filter((e) => e.data.gone);
     return `
-      <form class="card stack ${calcParam}" id="calc">
-        <h2>Wert anheben</h2>
-        ${segment('calcparam', calcParam, [['kh', 'KH'], ['ca', 'Calcium']])}
-        <div class="pair">${field('Ist-Wert', 'ist', input(last), PARAMS[calcParam].unit)}${field('Soll-Wert', 'soll', input(target), PARAMS[calcParam].unit)}</div>
-        ${field('Wasservolumen', 'vol', input(s.volume), 'Liter netto')}
-      </form>
-      <section class="card stack" id="calc-out" aria-live="polite"></section>`;
+      <section class="card stack"><h2>Aufgaben</h2>
+        ${all.length ? `<ul class="log plain">${all.map(taskRow).join('')}</ul>` : '<p class="muted">Zum Beispiel Wasserwechsel alle 14 Tage oder Osmosefilter alle 6 Monate.</p>'}
+        <p class="muted small">Fällige Aufgaben stehen unter „Heute“. Mitteilungen am Sperrbildschirm verschickt die App nicht.</p>
+        <div><button class="btn soft" data-act="task">Aufgabe anlegen</button></div></section>
+      <section class="card stack"><h2>Tiere</h2>
+        ${Object.entries(GROUPS).map(([g, name]) => {
+    const live = animals.filter((e) => e.data.group === g && !e.data.gone);
+    return live.length ? `<div><h3>${name}</h3><ul class="log plain">${live.map(row).join('')}</ul></div>` : '';
+  }).join('') || '<p class="muted">Noch keine Tiere eingetragen.</p>'}
+        ${gone.length ? `<details data-key="gone"><summary>Nicht mehr im Becken (${gone.length})</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
+        <div><button class="btn soft" data-act="animal">Tier eintragen</button></div></section>`;
   },
 
   more() {
@@ -121,6 +149,18 @@ const views = {
         ${field('Bedarf für +1 dKH', 'khFactor', input(s.khFactor), 'ml je 100 Liter')}
         ${field('Ca-Lösung', 'caBrand', s.caBrand, '', 'text')}
         ${field('Bedarf für +10 mg/l Calcium', 'caFactor', input(s.caFactor), 'ml je 100 Liter')}
+        ${field('Mg-Lösung für +10 mg/l, falls vorhanden', 'mgFactor', s.mgFactor ? input(s.mgFactor) : '', 'ml je 100 Liter')}
+        ${field('Meersalz', 'saltPer', input(s.saltPer), 'g je Liter für 35 PSU, laut Packung')}
+        <p class="error" role="alert"></p>
+      </form>
+      <form class="card stack" data-settings>
+        <h2>Weitere Werte</h2>
+        <p class="muted small">Was du auswählst, erscheint beim Eintragen und unter „Heute“.</p>
+        <div class="chips">${R.EXTRA_KEYS.map((p) => `<label><input type="checkbox" name="active" value="${p}"${s.active.includes(p) ? ' checked' : ''}><span>${R.EXTRA[p].name}</span></label>`).join('')}</div>
+        <details data-key="ranges"><summary>Bereiche anpassen</summary><div class="stack">${s.active.map((p) => {
+    const [lo, hi] = R.rangeOf(p, s);
+    return `<div class="pair">${field(`${R.EXTRA[p].name} von`, `lo:${p}`, input(lo), R.EXTRA[p].unit)}${field('bis', `hi:${p}`, input(hi), R.EXTRA[p].unit)}</div>`;
+  }).join('')}</div></details>
         <p class="error" role="alert"></p>
       </form>
       ${syncCard()}
@@ -133,6 +173,26 @@ const views = {
       </section>`;
   },
 };
+
+const unitName = (p) => `${R.EXTRA[p].name}${R.EXTRA[p].unit ? ` in ${R.EXTRA[p].unit}` : ''}`;
+
+function extraCard(list, s) {
+  const rows = s.active.map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
+  if (!rows.length) return '';
+  return `<section class="card stack wide"><h2>Weitere Werte</h2><ul class="tiles">${rows.map(([p, m]) => {
+    const r = R.rating(p, m.value, s);
+    const [lo, hi] = R.rangeOf(p, s);
+    return `<li><span class="small">${R.EXTRA[p].name}</span><span class="tile">${val(p, m.value)} <small>${R.EXTRA[p].unit}</small></span>
+      <span class="small ${r ? 'off' : 'ok'}">${r < 0 ? `unter ${val(p, lo)}` : r > 0 ? `über ${val(p, hi)}` : 'im Bereich'}</span><span class="muted small">${ago(m.date)}</span></li>`;
+  }).join('')}</ul></section>`;
+}
+
+function taskRow(e) {
+  const when = e.left < 0 ? `seit ${-e.left} ${e.left === -1 ? 'Tag' : 'Tagen'} fällig` : e.left === 0 ? 'heute fällig' : e.left === 1 ? 'morgen' : `in ${e.left} Tagen`;
+  return `<li class="task"><button data-act="task" data-id="${esc(e.id)}"><span>${esc(e.data.text)}
+    <span class="small ${e.left <= 0 ? 'off' : 'muted'}">${when}</span></span></button><button class="btn soft" data-act="done" data-id="${esc(e.id)}" aria-label="${esc(e.data.text)} erledigt">Erledigt</button></li>`;
+}
+const taskCard = (due) => (due.length ? `<section class="card wide"><h2>Heute fällig</h2><ul class="log plain">${due.map(taskRow).join('')}</ul></section>` : '');
 
 function welcome() {
   return `<section class="card stack wide"><h2>Willkommen bei AquaCalc</h2>
@@ -207,6 +267,8 @@ function consumptionBlock(p, c) {
   return `<p class="row"><span>Verbrauch</span><span><b>${fmt(c.need)} ml/Tag</b> <span class="muted small">±${fmt(c.err)}</span></span></p>
     ${c.negative ? '<div class="note warn"><b>Messung prüfen.</b> Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.</div>' : ''}
     ${c.days < 3 ? `<div class="note warn"><b>Kurzes Intervall.</b> Nur ${c.days} ${c.days === 1 ? 'Tag' : 'Tage'} zwischen den Messungen, das Ergebnis ist sehr ungenau.</div>` : ''}
+    ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.date >= c.prev.date && e.date < c.last.date)
+    ? '<div class="note">Zwischen den Messungen gab es einen Wasserwechsel. Er ist nicht eingerechnet und kann den Verbrauch verfälschen.</div>' : ''}
     <details data-key="calc-${p}"><summary>Rechenweg</summary><table class="calc">
       <tr><td>${dateLong(c.prev.date)} bis ${dateLong(c.last.date)}</td><td>${c.days} ${c.days === 1 ? 'Tag' : 'Tage'}</td></tr>
       <tr><td>Pumpe</td><td>${fmt(c.pump)} ml</td></tr>
@@ -231,9 +293,11 @@ function balanceCard(b) {
     : '<p class="ok">KH und Ca sind im Gleichgewicht</p>'}</section>`;
 }
 
-const entryTitle = (e) => (e.type === 'm' ? `${PARAMS[e.param].name} gemessen` : e.type === 'x' ? `${PARAMS[e.param].name}-Einzelgabe`
+const entryTitle = (e) => (e.type === 'n' ? (e.data.kind === 'ww' ? `Wasserwechsel${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+  : e.type === 'm' ? `${R.info(e.param).name} gemessen` : e.type === 'x' ? `${PARAMS[e.param].name}-Einzelgabe`
   : `Pumpendosis${e.param === 'both' ? '' : ` ${PARAMS[e.param].name}`}`);
-const entryValue = (e) => (e.type === 'm' ? `${val(e.param, e.value)} ${PARAMS[e.param].unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : `${fmt(e.value)} ml/Tag`);
+const entryValue = (e) => (e.type === 'n' ? (e.data.kind === 'ww' ? `${fmt(e.value)} l` : '')
+  : e.type === 'm' ? `${val(e.param, e.value)} ${R.info(e.param).unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : `${fmt(e.value)} ml/Tag`);
 
 function field(label, name, value = '', hint = '', mode = 'decimal') {
   return `<label class="field"><span>${label}${hint ? ` <em>${hint}</em>` : ''}</span>
@@ -243,21 +307,13 @@ const segment = (act, active, items) => `<div class="seg" role="group">${items
   .map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === active}">${l}</button>`).join('')}</div>`;
 
 // --- Rechner ----------------------------------------------------------
-let calcParam = 'kh';
+const tools = createTools({ field, segment, fmt, input, esc }, {
+  settings: () => store.settings,
+  last: (p) => C.measurements(store.entries, p).at(-1)?.value,
+});
 function calcOutput() {
   const f = $('#calc');
-  if (!f) return;
-  const [ist, soll, vol] = ['ist', 'soll', 'vol'].map((n) => C.parseNumber(f.elements[n].value));
-  const p = calcParam;
-  const { name, unit, maxStep } = PARAMS[p];
-  const out = $('#calc-out');
-  if (![ist, soll, vol].every((n) => n > 0)) { out.innerHTML = '<p class="muted">Ist-Wert, Soll-Wert und Volumen eingeben.</p>'; return; }
-  if (soll <= ist) { out.innerHTML = `<p class="ok">Keine Zugabe nötig</p><p class="muted small">${name} liegt bereits am oder über dem Soll-Wert.</p>`; return; }
-  const ml = (soll - ist) * C.mlPerUnit(p, { ...store.settings, volume: vol });
-  const days = Math.ceil((soll - ist) / maxStep - 1e-9);
-  out.innerHTML = `<h2>${esc(brand(p))}</h2><p class="value">${fmt(ml)} <small>ml insgesamt</small></p>
-    <p>${days === 1 ? 'Kann an einem Tag gegeben werden.' : `Auf <b>${days} Tage</b> verteilen, je ${fmt(ml / days)} ml. So steigt ${name} um höchstens ${fmt(maxStep)} ${unit} pro Tag.`}</p>
-    <p class="muted small">Zusätzlich zur laufenden Pumpendosis. Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.</p>`;
+  if (f) $('#calc-out').innerHTML = tools.output(f);
 }
 
 // --- Abgleich ---------------------------------------------------------
@@ -310,8 +366,9 @@ function render() {
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-  $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', more: 'Setup' }[view];
+  $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', tank: 'Becken', more: 'Setup' }[view];
   renderSync();
+  $('#setup').toggleAttribute('data-on', view === 'more');
   if (view === 'history') drawCharts();
   if (view === 'calc') calcOutput();
 }
@@ -324,6 +381,14 @@ function drawCharts() {
       points, target: p === 'kh' ? store.settings.khTarget : store.settings.caTarget, minSpan: p === 'kh' ? 1 : 30,
       color: `var(--${p})`, label: `${PARAMS[p].name} in ${PARAMS[p].unit}`, fmt: (n) => val(p, n), fmtDate: dateShort,
     });
+  }
+  for (const p of R.EXTRA_KEYS) {
+    const box = $(`[data-chart=${p}]`);
+    const points = C.measurements(store.entries, p).filter((e) => e.date >= from);
+    if (!box || !points.length) continue;
+    const band = R.rangeOf(p, store.settings);
+    lineChart(box, { points, band, minSpan: (band[1] - band[0]) * 1.4, color: 'var(--accent)', label: unitName(p),
+      fmt: (n) => val(p, n), fmtDate: dateShort });
   }
 }
 function go(v) {
@@ -389,14 +454,16 @@ function readDate(f) {
   const d = f.elements.date.value;
   return C.isIsoDate(d) && d <= C.today() ? d : null;
 }
-const LIMITS = { kh: [3, 20], ca: [200, 700] };
+const LIMITS = { kh: [3, 20], ca: [200, 700], ...Object.fromEntries(R.EXTRA_KEYS.map((p) => [p, R.EXTRA[p].limits])) };
+/** Null ist nur bei Nährstoffen und Ähnlichem ein echter Messwert. */
+const validValue = (p, v) => (LIMITS[p][0] === 0 ? v >= 0 : v > 0);
 /** Tippfehler wie 75 statt 7,5 abfangen: beim ersten Mal nachfragen, beim zweiten speichern. */
 function implausible(f, p, v) {
   if (v >= LIMITS[p][0] && v <= LIMITS[p][1]) return '';
   const key = `${p}${v}`;
   if (f.dataset.confirmed === key) return '';
   f.dataset.confirmed = key;
-  return `${PARAMS[p].name} ${fmt(v, 2)} ${PARAMS[p].unit} ist ungewöhnlich. Zum Speichern noch einmal tippen.`;
+  return `${R.info(p).name} ${fmt(v, 3)} ${R.info(p).unit} ist ungewöhnlich. Zum Speichern noch einmal tippen.`;
 }
 
 let addState = { type: 'm', param: 'kh' };
@@ -408,28 +475,31 @@ function drawAdd(date) {
   const { type, param } = addState;
   const list = store.entries;
   const last = (p) => input(C.measurements(list, p).at(-1)?.value);
-  const seg = segment('addtype', type, [['m', 'Messung'], ['x', 'Einzelgabe'], ['d', 'Pumpe']]);
+  const extra = store.settings.active;
+  const seg = segment('addtype', type, [['m', 'Messung'], ['x', 'Einzelgabe'], ['d', 'Pumpe'], ['n', 'Ereignis']]);
   const body = {
     m: () => `${seg}${dateField(date)}
       ${stepper('KH', 'kh', '', 0.1, `dKH${last('kh') ? `, zuletzt ${last('kh')}` : ''}`)}
       ${stepper('Calcium', 'ca', '', 5, `mg/l${last('ca') ? `, zuletzt ${last('ca')}` : ''}`)}
+      ${extra.length ? `<div class="pair">${extra.map((p) => field(R.EXTRA[p].name, p, '', [R.EXTRA[p].unit, last(p) && `zuletzt ${last(p)}`].filter(Boolean).join(', '))).join('')}</div>` : ''}
       <p class="muted small">Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.</p>${saveBtn}`,
     x: () => `${seg}${dateField(date)}${segment('addparam', param, [['kh', 'KH-Lösung'], ['ca', 'Ca-Lösung']])}
       ${stepper('Menge', 'ml', '', 5, 'ml')}<p class="muted small" id="effect">Zählt als nach der Messung des Tages gegeben.</p>${saveBtn}`,
     d: () => `${seg}${dateField(date)}
       ${stepper('Pumpendosis je Lösung', 'ml', input(C.doseOn(list, 'kh', date) ?? undefined), 0.5, 'ml/Tag')}
       <p class="muted small">Gilt ab diesem Tag für KH und Ca gemeinsam.</p>${saveBtn}`,
+    n: () => `${seg}${dateField(date)}${eventFields()}${saveBtn}`,
   }[type]();
   openSheet('Eintragen', body, (f) => {
     const d = readDate(f);
     if (!d) return 'Bitte ein gültiges Datum bis heute wählen.';
     if (type === 'm') {
       const items = [];
-      for (const p of ['kh', 'ca']) {
+      for (const p of ['kh', 'ca', ...extra]) {
         const raw = f.elements[p].value.trim();
         if (!raw) continue;
         const value = C.parseNumber(raw);
-        if (!(value > 0)) return `Der ${PARAMS[p].name}-Wert ist keine gültige Zahl.`;
+        if (!validValue(p, value)) return `${R.info(p).name}: Das ist keine gültige Zahl.`;
         const odd = implausible(f, p, value);
         if (odd) return odd;
         items.push({ type: 'm', param: p, date: d, value });
@@ -437,23 +507,92 @@ function drawAdd(date) {
       if (!items.length) return 'Bitte mindestens einen Messwert eingeben.';
       return change(items, [], 'Messung gespeichert') ? '' : 'Nicht gespeichert.';
     }
+    if (type === 'n') {
+      const e = readEvent(f, d);
+      return typeof e === 'string' ? e : change([e], [], 'Ereignis gespeichert') ? '' : 'Nicht gespeichert.';
+    }
     const value = C.parseNumber(f.elements.ml.value);
     if (!(type === 'd' ? value >= 0 : value > 0)) return 'Bitte eine gültige Menge eingeben.';
     return change(type === 'd' ? C.newDose(list, d, value) : [{ type, param, date: d, value }], [], type === 'd' ? 'Pumpendosis gespeichert' : 'Einzelgabe gespeichert') ? '' : 'Nicht gespeichert.';
   });
 }
 
+const FAIL = 'Nicht gespeichert.';
+const BAD_DATE = 'Bitte ein gültiges Datum bis heute wählen.';
+const deleteBtn = (id, label) => `<button type="button" class="btn danger" data-act="delete" data-id="${esc(id)}">${label}</button>`;
+const options = (items, active) => items.map(([v, l]) => `<option value="${v}"${v === active ? ' selected' : ''}>${l}</option>`).join('');
+
+// Ereignis: Wasserwechsel oder Notiz
+const eventFields = (e) => `<label class="field"><span>Art</span><select name="kind">${options([['ww', 'Wasserwechsel'], ['note', 'Notiz']], e?.data.kind ?? 'ww')}</select></label>
+  <div class="only-ww">${field('Menge', 'liters', e?.value ? input(e.value) : '', 'Liter')}</div>
+  <label class="field"><span>Notiz</span><textarea name="text" rows="3" maxlength="500">${esc(e?.data.text ?? '')}</textarea></label>`;
+function readEvent(f, date) {
+  const kind = f.elements.kind.value;
+  const text = f.elements.text.value.trim();
+  const liters = kind === 'ww' ? C.parseNumber(f.elements.liters.value) : 0;
+  if (kind === 'ww' && !(liters > 0)) return 'Bitte die gewechselte Menge in Litern eingeben.';
+  if (kind === 'note' && !text) return 'Bitte eine Notiz eingeben.';
+  return { type: 'n', param: 'doc', date, value: liters, data: { kind, text } };
+}
+
+function openTask(id) {
+  const e = store.entries.find((x) => x.id === id);
+  openSheet(e ? 'Aufgabe ändern' : 'Aufgabe anlegen', `${field('Was ist zu tun?', 'text', e?.data.text ?? '', '', 'text')}
+    <label class="field"><span>Nächster Termin</span><input type="date" name="date" value="${e?.date ?? C.today()}"></label>
+    ${field('Wiederholen alle', 'every', e ? (e.value || '') : '14', 'Tage, leer für einmalig')}${saveBtn}${e ? deleteBtn(id, 'Aufgabe löschen') : ''}`, (f) => {
+    const text = f.elements.text.value.trim();
+    const date = f.elements.date.value;
+    const raw = f.elements.every.value.trim();
+    const value = raw ? C.parseNumber(raw) : 0;
+    if (!text) return 'Bitte eintragen, was zu tun ist.';
+    if (!C.isIsoDate(date)) return 'Bitte ein gültiges Datum wählen.';
+    if (!Number.isInteger(value) || value < 0 || value > 3650) return 'Bitte ganze Tage eingeben, zum Beispiel 14.';
+    return change([{ ...(e && { id }), type: 'r', param: 'doc', date, value, data: { text } }], [], 'Aufgabe gespeichert') ? '' : FAIL;
+  });
+}
+
+function openAnimal(id) {
+  const e = store.entries.find((x) => x.id === id);
+  const d = e?.data ?? {};
+  openSheet(e ? 'Tier ändern' : 'Tier eintragen', `${field('Name oder Art', 'name', d.name ?? '', '', 'text')}
+    <div class="pair"><label class="field"><span>Gruppe</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
+    ${field('Anzahl', 'count', input(e?.value ?? 1))}</div>
+    <label class="field"><span>Eingesetzt am</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
+    ${e ? `<label class="field"><span>Nicht mehr im Becken seit <em>leer, solange es da ist</em></span><input type="date" name="gone" value="${d.gone}" max="${C.today()}"></label>` : ''}
+    <label class="field"><span>Notiz</span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}${e ? deleteBtn(id, 'Tier löschen') : ''}`, (f) => {
+    const name = f.elements.name.value.trim();
+    const date = readDate(f);
+    const value = C.parseNumber(f.elements.count.value);
+    const gone = f.elements.gone?.value ?? '';
+    if (!name) return 'Bitte einen Namen eingeben.';
+    if (!date) return BAD_DATE;
+    if (!Number.isInteger(value) || value < 1) return 'Bitte eine ganze Anzahl ab 1 eingeben.';
+    if (gone && (gone < date || gone > C.today())) return 'Das Enddatum muss zwischen dem Einsetzen und heute liegen.';
+    return change([{ ...(e && { id }), type: 'a', param: 'doc', date, value,
+      data: { name, group: f.elements.group.value, note: f.elements.note.value, gone } }], [], 'Tier gespeichert') ? '' : FAIL;
+  });
+}
+
 function openEdit(id) {
   const e = store.entries.find((x) => x.id === id);
   if (!e) return;
-  const unit = e.type === 'm' ? PARAMS[e.param].unit : e.type === 'x' ? 'ml' : 'ml/Tag';
-  const step = e.type === 'm' ? PARAMS[e.param].step : e.type === 'x' ? 5 : 0.5;
+  if (e.type === 'n') {
+    openSheet('Ereignis ändern', `${dateField(e.date)}${eventFields(e)}${saveBtn}${deleteBtn(id, 'Eintrag löschen')}`, (f) => {
+      const date = readDate(f);
+      if (!date) return BAD_DATE;
+      const next = readEvent(f, date);
+      return typeof next === 'string' ? next : change([{ ...next, id }], [], 'Änderung gespeichert') ? '' : FAIL;
+    });
+    return;
+  }
+  const unit = e.type === 'm' ? R.info(e.param).unit : e.type === 'x' ? 'ml' : 'ml/Tag';
+  const step = e.type === 'm' ? R.info(e.param).step : e.type === 'x' ? 5 : 0.5;
   openSheet(entryTitle(e), `${dateField(e.date)}${stepper('Wert', 'value', input(e.value), step, unit)}${saveBtn}
-    <button type="button" class="btn danger" data-act="delete" data-id="${esc(id)}">Eintrag löschen</button>`, (f) => {
+    ${deleteBtn(id, 'Eintrag löschen')}`, (f) => {
     const date = readDate(f);
     if (!date) return 'Bitte ein gültiges Datum bis heute wählen.';
     const value = C.parseNumber(f.elements.value.value);
-    if (!(e.type === 'd' ? value >= 0 : value > 0)) return 'Bitte eine gültige Zahl eingeben.';
+    if (!(e.type === 'd' ? value >= 0 : e.type === 'm' ? validValue(e.param, value) : value > 0)) return 'Bitte eine gültige Zahl eingeben.';
     const odd = e.type === 'm' && implausible(f, e.param, value);
     if (odd) return odd;
     const next = { type: e.type, param: e.param, date, value };
@@ -584,14 +723,23 @@ const actions = {
     const cur = C.parseNumber(i.value);
     // Leeres Feld startet beim letzten Messwert
     const start = PARAMS[i.name] ? C.measurements(store.entries, i.name).at(-1)?.value ?? store.settings[`${i.name}Target`] : 0;
-    i.value = input(Math.max(0, Number(((Number.isNaN(cur) ? start : cur) + n).toFixed(2))));
+    i.value = input(Math.max(0, Number(((Number.isNaN(cur) ? start : cur) + n).toFixed(3))));
     effect();
   },
   edit: (d) => openEdit(d.id),
   delete: (d) => { sheet.close(); change([], [d.id], 'Eintrag gelöscht'); },
   close: () => sheet.close(),
   range: (d) => { range = Number(d.n); render(); },
-  calcparam: (d) => { calcParam = d.v; render(); },
+  tool: (d) => { tools.setTool(d.v); render(); },
+  toolopt: (d) => { tools.setOption(d.v); render(); },
+  task: (d) => openTask(d.id),
+  animal: (d) => openAnimal(d.id),
+  done(d) {
+    const e = store.entries.find((x) => x.id === d.id);
+    if (!e) return;
+    const next = R.nextTask(e, C.today());
+    change(next ? [next] : [], next ? [] : [e.id], next ? `Erledigt, wieder am ${dateLong(next.date)}` : 'Erledigt');
+  },
   activate: (d) => change(C.newDose(store.entries, C.today(), Number(d.dose)), [], `Dosis ${fmt(Number(d.dose))} ml gilt ab heute. Pumpe umstellen!`),
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], `${fmt(Number(d.ml))} ml gebucht`),
   sync: () => runSync().then(render),
@@ -625,16 +773,38 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('submit', (ev) => ev.preventDefault());
 main.addEventListener('change', (ev) => {
+  if (ev.target.matches('[data-toolunit]')) { tools.setOption(ev.target.value); ev.target.blur(); render(); return; }
+  if (ev.target.closest('#calc')) { calcOutput(); return; }
   const f = ev.target.closest('[data-settings]');
   if (!f) return;
   const { name, value } = ev.target;
+  if (name === 'active') { saveActive(f); return; }
+  if (name.includes(':')) { saveRange(f, name.split(':')[1]); return; }
   const text = ['strategy', 'khBrand', 'caBrand'].includes(name);
-  const v = text ? value.trim() : C.parseNumber(value);
+  const v = text ? value.trim() : name === 'mgFactor' && !value.trim() ? 0 : C.parseNumber(value);
   const err = $('.error', f);
-  if (text ? !v : !(v > 0)) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
+  if (text ? !v : !(v > 0 || (name === 'mgFactor' && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
   err.textContent = '';
   try { store.saveSettings({ [name]: v }); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
 });
+
+function saveSetup(patch) {
+  try { store.saveSettings(patch); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
+}
+function saveActive(f) {
+  saveSetup({ active: [...f.querySelectorAll('[name=active]:checked')].map((c) => c.value) });
+  const box = document.activeElement?.value;
+  document.activeElement?.blur?.(); // sonst zeichnet render() nicht neu
+  render();
+  $(`[name=active][value="${box}"]`)?.focus({ preventScroll: true });
+}
+function saveRange(f, p) {
+  const lo = C.parseNumber(f.elements[`lo:${p}`].value);
+  const hi = C.parseNumber(f.elements[`hi:${p}`].value);
+  const ok = lo >= 0 && hi > lo;
+  $('.error', f).textContent = ok ? '' : `${R.EXTRA[p].name}: „von“ muss kleiner sein als „bis“. Der alte Bereich gilt weiter.`;
+  if (ok) saveSetup({ ranges: { ...store.settings.ranges, [p]: [lo, hi] } });
+}
 
 store.subscribe((source) => {
   // Im Setup nicht neu zeichnen, solange dort getippt wird
