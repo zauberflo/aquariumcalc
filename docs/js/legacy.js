@@ -1,6 +1,6 @@
 // Übernahme der Daten aus der alten Streamlit-App (Google-Sheet-Tabs KH, CA, Setup
 // bzw. deren CSV-Export). Die Tabs bleiben unverändert.
-import { isIsoDate, parseNumber } from './calc.js';
+import { daysBetween, isIsoDate, measurements, parseNumber } from './calc.js';
 
 export function parseCsv(text) {
   const src = text.replace(/^\uFEFF/, '');
@@ -116,4 +116,26 @@ export function convertLegacy(tables, date) {
     }
   }
   return { entries, settings, skipped: kh.skipped + ca.skipped, doseConflict };
+}
+
+// --- Übernahme aus AquaCalculator ---
+/**
+ * KH und Ca stehen meist schon in AquaCalc. Der Verbrauch entsteht aus den letzten zwei Messtagen,
+ * daher darf eine Übernahme dort nichts dazwischenschieben: Nur Werte davor kommen dazu, und keine
+ * direkt neben einer vorhandenen Messung (dieselbe Messung, einen Tag versetzt eingetragen).
+ * Ohne vorhandene Messungen bleiben KH und Ca ganz draußen, bis die eigenen Daten da sind.
+ */
+export function withoutOverlap(existing, incoming) {
+  const known = Object.fromEntries(['kh', 'ca'].map((p) => [p, measurements(existing, p).map((e) => e.date)]));
+  const ids = new Set(existing.map((e) => e.id));
+  let skipped = 0;
+  const entries = incoming.filter((e) => {
+    const dates = e?.type === 'm' && known[e.param];
+    if (!dates || ids.has(e.id) || !isIsoDate(e.date)) return true;
+    const ok = dates.length > 0 && e.date < dates.at(dates.length < 2 ? -1 : -2)
+      && !dates.some((d) => Math.abs(daysBetween(d, e.date)) <= 1);
+    if (!ok) skipped++;
+    return ok;
+  });
+  return { entries, skipped, waiting: ['kh', 'ca'].filter((p) => !known[p].length && incoming.some((e) => e?.type === 'm' && e.param === p)) };
 }

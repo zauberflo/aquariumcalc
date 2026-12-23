@@ -14,15 +14,15 @@ function ticks(lo, hi) {
   const pow = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw);
   const out = [];
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(v);
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(v + 0); // + 0 macht aus −0 eine 0
   return out;
 }
 
-export function lineChart(box, { points, target, minSpan, color, label, fmt, fmtDate }) {
+export function lineChart(box, { points, target, band, minSpan, color, label, fmt, fmtDate }) {
   const W = Math.max(260, box.clientWidth);
   const H = 190;
   const L = 38; const R = 14; const T = 22; const B = 26;
-  const vals = [...points.map((p) => p.value), target];
+  const vals = [...points.map((p) => p.value), ...(band ?? [target])];
   let lo = Math.min(...vals); let hi = Math.max(...vals);
   const pad = Math.max((hi - lo) * 0.15, (minSpan - (hi - lo)) / 2);
   lo = Math.max(0, lo - pad); hi += pad;
@@ -32,13 +32,14 @@ export function lineChart(box, { points, target, minSpan, color, label, fmt, fmt
 
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, tabindex: 0, role: 'img',
     'aria-label': `${label}: ${points.length} Messungen, zuletzt ${fmt(points.at(-1).value)}. Pfeiltasten zum Ablesen, Liste im Logbuch.` });
+  if (band) svg.append(el('rect', { x: L, width: W - L - R, y: y(band[1]), height: y(band[0]) - y(band[1]), class: 'band' }));
   for (const t of ticks(lo, hi)) {
     svg.append(el('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: 'grid' }),
       el('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, fmt(t)));
   }
   svg.append(el('text', { x: x(points[0].date), y: H - 6, class: 'tick', 'text-anchor': points.length === 1 ? 'middle' : 'start' }, fmtDate(points[0].date)));
   if (points.length > 1) svg.append(el('text', { x: W - R, y: H - 6, class: 'tick', 'text-anchor': 'end' }, fmtDate(points.at(-1).date)));
-  svg.append(el('line', { x1: L, x2: W - R, y1: y(target), y2: y(target), class: 'target' }));
+  if (!band) svg.append(el('line', { x1: L, x2: W - R, y1: y(target), y2: y(target), class: 'target' }));
 
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)} ${y(p.value).toFixed(1)}`).join('');
   svg.append(el('path', { d: path, class: 'line', stroke: color }));

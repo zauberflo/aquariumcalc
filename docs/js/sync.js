@@ -14,8 +14,17 @@ export function readPairingCode(text) {
   } catch { return null; }
 }
 
+// Das Skript im Sheet kennt nur feste Spalten. Texte (Tiere, Aufgaben, Notizen) reisen deshalb als
+// JSON in der Spalte „param“ – so muss ein bereits eingerichtetes Skript nicht erneuert werden.
+const pack = ({ data, ...e }) => (data ? { ...e, param: JSON.stringify(data) } : e);
+function unpack(e) {
+  if (typeof e?.param !== 'string' || !e.param.startsWith('{')) return e;
+  try { return { ...e, param: 'doc', data: JSON.parse(e.param) }; } catch { return e; }
+}
+
 export async function call({ url, key }, body, fetchFn = fetch) {
   let res;
+  if (body.entries) body = { ...body, entries: body.entries.map(pack) };
   try {
     // text/plain vermeidet den CORS-Preflight, den Apps Script nicht beantwortet
     res = await fetchFn(url, {
@@ -36,5 +45,6 @@ export async function call({ url, key }, body, fetchFn = fetch) {
       ? 'Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.'
       : 'Fehler im Skript: ' + data.error);
   }
+  if (Array.isArray(data.entries)) data.entries = data.entries.map(unpack);
   return data;
 }

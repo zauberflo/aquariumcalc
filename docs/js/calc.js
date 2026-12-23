@@ -65,7 +65,8 @@ export function doseOn(entries, param, date) {
 export function newDose(entries, date, value) {
   const out = [{ type: 'd', param: 'both', date, value }];
   const doses = entries.filter((e) => e.type === 'd').sort(byDate);
-  const start = entries.map((e) => e.date).sort()[0];
+  // Nur KH, Ca und Dosen zählen, nicht z. B. ältere Magnesiumwerte oder Tiere
+  const start = entries.filter((e) => e.param === 'both' || PARAMS[e.param]).map((e) => e.date).sort()[0];
   if (doses[0]?.date === date && start < date) {
     const kh = doseOn(entries, 'kh', start) ?? value;
     const ca = doseOn(entries, 'ca', start) ?? value;

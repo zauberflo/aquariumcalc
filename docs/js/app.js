@@ -1,9 +1,16 @@
 import * as C from './calc.js';
-import { createStore, cleanSettings } from './store.js';
-import { convertLegacy, detectTable, parseCsv } from './legacy.js';
+import * as R from './reef.js';
+import { createStore, cleanSettings, GROUPS } from './store.js';
+import { convertLegacy, detectTable, parseCsv, withoutOverlap } from './legacy.js';
 import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
 import { lineChart } from './chart.js';
+import { createTools } from './tools.js';
+import * as I from './icp.js';
+import * as S from './species.js';
+import { createPhotos, shrink } from './photos.js';
+import { createViewer, growthPair, span } from './viewer.js';
+import { takenOn } from './exif.js';
 
 const { PARAMS } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -15,12 +22,13 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const fmt = (n, digits = 1, min = 0) =>
   new Intl.NumberFormat('de-AT', { maximumFractionDigits: digits, minimumFractionDigits: min, useGrouping: false }).format(n);
 const signed = (n, d = 1) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), d);
-const val = (p, n) => fmt(n, p === 'kh' ? 2 : 0, p === 'kh' ? 1 : 0);
-const input = (n) => (n === undefined || n === null ? '' : fmt(n, 2));
+const val = (p, n) => (R.EXTRA[p] ? fmt(n, R.EXTRA[p].digits) : fmt(n, p === 'kh' ? 2 : 0, p === 'kh' ? 1 : 0));
+const input = (n) => (n === undefined || n === null ? '' : fmt(n, 3));
 const utc = (iso) => new Date(iso + 'T00:00:00Z');
 const dfmt = (opt) => (iso) => new Intl.DateTimeFormat('de-AT', { timeZone: 'UTC', ...opt }).format(utc(iso));
 const dateShort = dfmt({ day: 'numeric', month: 'numeric' });
 const dateLong = dfmt({ day: 'numeric', month: 'long' });
+const dateFull = dfmt({ day: 'numeric', month: 'long', year: 'numeric' });
 const monthName = dfmt({ month: 'long', year: 'numeric' });
 function ago(iso) {
   const d = C.daysBetween(iso, C.today());
@@ -30,6 +38,7 @@ function ago(iso) {
 // --- Zustand ----------------------------------------------------------
 const demo = globalThis.AQUACALC_DEMO || new URLSearchParams(location.search).has('demo');
 const store = createStore(demo ? { initial: demoData() } : {});
+const photos = createPhotos({ memory: demo });
 let view = 'today';
 let range = 90;
 let syncState = { busy: false, error: '', at: null };
@@ -46,6 +55,15 @@ function demoData() {
   [7.6, 7.5, 7.3, 7.4, 7.2, 7.5, 7.6, 7.5, 7.3].forEach((v, i) => add('m', 'kh', 63 - i * 7.75 | 0, v));
   [424, 420, 416, 412, 415, 421, 424, 420, 412].forEach((v, i) => add('m', 'ca', 63 - i * 7.75 | 0, v));
   add('x', 'kh', 32, 15); add('x', 'ca', 32, 20);
+  const extra = { temp: [25.1, 25.4, 25.2], sal: [34.8, 35.1, 34.9], mg: [1290, 1310, 1240], no3: [6, 8, 12], po4: [0.05, 0.07, 0.06], ph: [8.1, 8.2, 8.1] };
+  for (const [p, list] of Object.entries(extra)) list.forEach((v, i) => add('m', p, 29 - i * 14, v));
+  const doc = (type, days, value, data) => entries.push({ id: `${type}:demo${entries.length}`, type, param: 'doc', date: C.addDays(t, days), value, data, updatedAt: 1 });
+  doc('n', -20, 57, { kind: 'ww', text: '' });
+  doc('r', 0, 7, { text: 'KH und Calcium messen' }); doc('r', 5, 14, { text: 'Wasserwechsel' }); doc('r', 40, 90, { text: 'Osmosefilter tauschen' });
+  doc('a', -400, 2, { name: 'Falscher Clownfisch', art: 'amphiprion-ocellaris', group: 'fish', note: 'Paar', gone: '' });
+  doc('a', -200, 1, { name: 'Acropora millepora', art: 'acropora-millepora', group: 'coral', note: '', gone: '' });
+  doc('i', -90, 6, { lab: 'Beispiellabor', values: { ca: 418, mg: 1320, k: 402, i: 61, zn: 6, cu: 2.1 } });
+  doc('i', -15, 10, { lab: 'Beispiellabor', values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
   return { settings: cleanSettings({ updatedAt: 1 }), entries };
 }
 
@@ -56,20 +74,26 @@ const views = {
     const list = store.entries;
     const t = C.today();
     if (!list.length) return welcome();
+    const due = R.tasks(list, t).filter((e) => e.left <= 0);
+    const extras = extraCard(list, s);
+    if (!list.some((e) => PARAMS[e.param] || e.param === 'both')) return `${taskCard(due)}${welcome()}${extras}`;
     const rec = C.recommend(list, s, t);
     const warnings = C.setupWarnings(s);
     return `
       ${warnings.length ? `<div class="note warn wide"><b>Setup prüfen.</b> ${warnings.map(esc).join(' ')}</div>` : ''}
+      ${taskCard(due)}
       ${rec ? hero(rec) : heroEmpty(list, t)}
       ${['kh', 'ca'].map((p) => paramCard(p, list, s, t)).join('')}
+      ${extras}
       ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
       ${balanceCard(C.balance(list, t))}`;
   },
 
   history() {
     const from = range ? C.addDays(C.today(), -range) : '';
-    const list = store.entries.filter((e) => e.date >= from);
-    const order = { m: 0, x: 1, d: 2 };
+    const list = store.entries.filter((e) => e.date >= from && !['a', 'r'].includes(e.type));
+    const order = { m: 0, x: 1, d: 2, i: 3, n: 4 };
+    const more = R.EXTRA_KEYS.filter((p) => list.some((e) => e.param === p));
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
     let month = '';
@@ -85,22 +109,37 @@ const views = {
       ${['kh', 'ca'].map((p) => `<section class="card ${p}"><div class="row"><h2><i class="key"></i>${PARAMS[p].name} in ${PARAMS[p].unit}</h2>
         <span class="muted small"><i class="dash"></i>Wunsch ${val(p, p === 'kh' ? store.settings.khTarget : store.settings.caTarget)}</span></div>
         <div class="chart" data-chart="${p}"><p class="muted">Keine Messungen in diesem Zeitraum.</p></div></section>`).join('')}
+      ${more.map((p) => { const [lo, hi] = R.rangeOf(p, store.settings); return `<section class="card"><div class="row"><h2>${unitName(p)}</h2>
+        <span class="muted small"><i class="swatch"></i>Bereich ${val(p, lo)} bis ${val(p, hi)}</span></div><div class="chart" data-chart="${p}"></div></section>`; }).join('')}
       <section class="card wide"><h2>Logbuch</h2>
         ${log ? `<ul class="log">${log}</ul>` : '<p class="muted">Keine Einträge in diesem Zeitraum.</p>'}</section>`;
   },
 
-  calc() {
-    const s = store.settings;
-    const last = C.measurements(store.entries, calcParam).at(-1)?.value;
-    const target = calcParam === 'kh' ? s.khTarget : s.caTarget;
+  calc: () => tools.html(),
+
+  tank() {
+    const t = C.today();
+    const list = store.entries;
+    const all = R.tasks(list, t);
+    const animals = list.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, 'de'));
+    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}">${photos.of(e.id)[0] ? thumb(photos.of(e.id)[0]) : ''}<span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
+      <span class="muted small">${e.data.gone ? `bis ${dateFull(e.data.gone)}` : `seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
+    const gone = animals.filter((e) => e.data.gone);
     return `
-      <form class="card stack ${calcParam}" id="calc">
-        <h2>Wert anheben</h2>
-        ${segment('calcparam', calcParam, [['kh', 'KH'], ['ca', 'Calcium']])}
-        <div class="pair">${field('Ist-Wert', 'ist', input(last), PARAMS[calcParam].unit)}${field('Soll-Wert', 'soll', input(target), PARAMS[calcParam].unit)}</div>
-        ${field('Wasservolumen', 'vol', input(s.volume), 'Liter netto')}
-      </form>
-      <section class="card stack" id="calc-out" aria-live="polite"></section>`;
+      <section class="card stack"><h2>Aufgaben</h2>
+        ${all.length ? `<ul class="log plain">${all.map(taskRow).join('')}</ul>` : '<p class="muted">Zum Beispiel Wasserwechsel alle 14 Tage oder Osmosefilter alle 6 Monate.</p>'}
+        <p class="muted small">Fällige Aufgaben stehen unter „Heute“. Mitteilungen am Sperrbildschirm verschickt die App nicht.</p>
+        <div><button class="btn soft" data-act="task">Aufgabe anlegen</button></div></section>
+      <section class="card stack"><h2>Tiere</h2>
+        ${Object.entries(GROUPS).map(([g, name]) => {
+    const live = animals.filter((e) => e.data.group === g && !e.data.gone);
+    return live.length ? `<div><h3>${name}</h3><ul class="log plain">${live.map(row).join('')}</ul></div>` : '';
+  }).join('') || '<p class="muted">Noch keine Tiere eingetragen.</p>'}
+        ${gone.length ? `<details data-key="gone"><summary>Nicht mehr im Becken (${gone.length})</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
+        <div class="btns"><button class="btn soft" data-act="animal">Tier eintragen</button><button class="btn soft" data-act="catalog">Artenkatalog</button></div></section>
+      ${growthCard(list)}
+      ${photoCard()}
+      ${icpCard(list)}`;
   },
 
   more() {
@@ -121,11 +160,35 @@ const views = {
         ${field('Bedarf für +1 dKH', 'khFactor', input(s.khFactor), 'ml je 100 Liter')}
         ${field('Ca-Lösung', 'caBrand', s.caBrand, '', 'text')}
         ${field('Bedarf für +10 mg/l Calcium', 'caFactor', input(s.caFactor), 'ml je 100 Liter')}
+        ${field('Mg-Lösung für +10 mg/l, falls vorhanden', 'mgFactor', s.mgFactor ? input(s.mgFactor) : '', 'ml je 100 Liter')}
+        ${field('Meersalz', 'saltPer', input(s.saltPer), 'g je Liter für 35 PSU, laut Packung')}
+        <p class="small"><b>Gehalt des Meersalzes bei 35 PSU</b> <span class="muted">laut Hersteller, falls bekannt</span></p>
+        <div class="pair">${field('KH', 'saltKh', s.saltKh ? input(s.saltKh) : '', 'dKH')}${field('Calcium', 'saltCa', s.saltCa ? input(s.saltCa) : '', 'mg/l')}${field('Magnesium', 'saltMg', s.saltMg ? input(s.saltMg) : '', 'mg/l')}</div>
+        <p class="error" role="alert"></p>
+      </form>
+      <form class="card stack" data-settings>
+        <h2>Weitere Werte</h2>
+        <p class="muted small">Was du auswählst, erscheint beim Eintragen und unter „Heute“.</p>
+        <div class="chips">${R.EXTRA_KEYS.map((p) => `<label><input type="checkbox" name="active" value="${p}"${s.active.includes(p) ? ' checked' : ''}><span>${R.EXTRA[p].name}</span></label>`).join('')}</div>
+        <details data-key="ranges"><summary>Bereiche anpassen</summary><div class="stack">${s.active.map((p) => {
+    const [lo, hi] = R.rangeOf(p, s);
+    return `<div class="pair">${field(`${R.EXTRA[p].name} von`, `lo:${p}`, input(lo), R.EXTRA[p].unit)}${field('bis', `hi:${p}`, input(hi), R.EXTRA[p].unit)}</div>`;
+  }).join('')}</div></details>
+        <p class="error" role="alert"></p>
+      </form>
+      <form class="card stack" data-settings>
+        <h2>Tests mit Referenzlösung prüfen</h2>
+        <p class="muted small">Miss eine Lösung mit bekanntem Gehalt und trage beide Werte ein. Neue Messungen rechnet die App dann um. Leere Felder schalten die Korrektur aus.</p>
+        ${R.REF_KEYS.map((p) => {
+    const r = s.refs[p];
+    return `<div><h3>${R.info(p).name}${r ? `, Faktor ${fmt(R.refFactor(p, s), 3)}` : ''}</h3><div class="pair">${field('Dein Test', `own:${p}`, r ? input(r[0]) : '', R.info(p).unit)}${field('Sollwert', `ref:${p}`, r ? input(r[1]) : '', R.info(p).unit)}</div></div>`;
+  }).join('')}
+        <div class="note">Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.</div>
         <p class="error" role="alert"></p>
       </form>
       ${syncCard()}
       <section class="card stack"><h2>Daten</h2>
-        <p class="muted small">Alles liegt in diesem Browser. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.</p>
+        <p class="muted small">Alles liegt in diesem Browser. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll. Fotos gehen nie in den Abgleich, nur in die Sicherung.</p>
         <div class="btns"><button class="btn soft" data-act="backup">Sicherung speichern</button>
         <button class="btn soft" data-act="import">Datei einlesen</button></div>
         <p class="muted small">Einlesen geht mit einer Sicherung oder mit CSV-Dateien der alten App (KH, Ca, Setup).</p>
@@ -133,6 +196,70 @@ const views = {
       </section>`;
   },
 };
+
+const unitName = (p) => `${R.EXTRA[p].name}${R.EXTRA[p].unit ? ` in ${R.EXTRA[p].unit}` : ''}`;
+
+function extraCard(list, s) {
+  const rows = s.active.map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
+  if (!rows.length) return '';
+  return `<section class="card stack wide"><h2>Weitere Werte</h2><ul class="tiles">${rows.map(([p, m]) => {
+    const r = R.rating(p, m.value, s);
+    const [lo, hi] = R.rangeOf(p, s);
+    return `<li><span class="small">${R.EXTRA[p].name}</span><span class="tile">${val(p, m.value)} <small>${R.EXTRA[p].unit}</small></span>
+      <span class="small ${r ? 'off' : 'ok'}">${r < 0 ? `unter ${val(p, lo)}` : r > 0 ? `über ${val(p, hi)}` : 'im Bereich'}</span><span class="muted small">${ago(m.date)}</span></li>`;
+  }).join('')}</ul></section>`;
+}
+
+function taskRow(e) {
+  const when = e.left < 0 ? `seit ${-e.left} ${e.left === -1 ? 'Tag' : 'Tagen'} fällig` : e.left === 0 ? 'heute fällig' : e.left === 1 ? 'morgen' : `in ${e.left} Tagen`;
+  return `<li class="task"><button data-act="task" data-id="${esc(e.id)}"><span>${esc(e.data.text)}
+    <span class="small ${e.left <= 0 ? 'off' : 'muted'}">${when}</span></span></button><button class="btn soft" data-act="done" data-id="${esc(e.id)}" aria-label="${esc(e.data.text)} erledigt">Erledigt</button></li>`;
+}
+// --- ICP-Analysen ---
+const reports = (list) => list.filter((e) => e.type === 'i').sort((a, b) => (a.date < b.date ? 1 : -1));
+const icpTitle = (e) => `ICP-Analyse${e.data.lab ? ` ${esc(e.data.lab)}` : ''}`;
+const icpNum = (n) => fmt(n, n >= 100 ? 0 : n >= 10 ? 1 : n >= 1 ? 2 : 3);
+const offCount = (e) => Object.entries(e.data.values).filter(([k, v]) => I.rate(k, v, store.settings)).length;
+function icpCard(list) {
+  const all = reports(list);
+  return `<section class="card stack"><h2>ICP-Analysen</h2>
+    ${all.length ? `<ul class="log plain">${all.map((e) => `<li><button data-act="icp" data-id="${esc(e.id)}"><span>${dateFull(e.date)}
+      <span class="muted small">${esc(e.data.lab || 'Labor nicht angegeben')} · ${e.value} Werte, ${offCount(e) ? `${offCount(e)} außerhalb des Bereichs` : 'alle im Bereich'}</span></span></button></li>`).join('')}</ul>`
+    : '<p class="muted">Bericht deines Labors als PDF oder CSV einlesen oder den Text einfügen.</p>'}
+    <div><button class="btn soft" data-act="icpnew">Analyse einlesen</button></div></section>`;
+}
+
+// --- Fotos ---
+const thumb = (p) => `<img class="thumb" data-photo="${esc(p.id)}" alt="">`;
+const photoGrid = (items) => `<div class="photos">${items.map((p) => `<button type="button" data-act="photo" data-id="${esc(p.id)}" aria-label="Foto vom ${dateFull(p.date)}${p.text ? `: ${esc(p.text)}` : ''}">${thumb(p)}</button>`).join('')}</div>`;
+let photoLimit = 12;
+function photoCard() {
+  const all = photos.items;
+  return `<section class="card stack"><h2>Fotos</h2>
+    ${all.length ? photoGrid(all.slice(0, photoLimit)) : '<p class="muted">Halte fest, wie sich dein Becken entwickelt. Tippe auf ein Foto, um es groß zu sehen.</p>'}
+    <div class="btns"><button class="btn soft" data-act="addphoto" data-owner="tank">Foto hinzufügen</button>
+    ${photos.of('tank').length > 1 ? '<button class="btn soft" data-act="compare" data-owner="tank">Vergleichen</button>' : ''}
+    ${all.length > photoLimit ? `<button class="btn soft" data-act="morephotos">Weitere ${all.length - photoLimit} zeigen</button>` : ''}</div></section>`;
+}
+/** Früher und heute nebeneinander, für jede Koralle mit Fotos von verschiedenen Tagen. */
+function growthCard(list) {
+  const rows = list.filter((e) => e.type === 'a' && e.data.group === 'coral' && !e.data.gone)
+    .map((e) => [e, growthPair(photos.of(e.id))]).filter(([, pair]) => pair);
+  const corals = list.some((e) => e.type === 'a' && e.data.group === 'coral' && !e.data.gone);
+  if (!rows.length && !corals) return '';
+  return `<section class="card stack"><h2>Wachstum der Korallen</h2>
+    ${rows.length ? `<ul class="growth">${rows.map(([e, [a, b]]) => `<li><button data-act="compare" data-owner="${esc(e.id)}">
+      <span class="duo">${thumb(a)}${thumb(b)}</span><span><b>${esc(e.data.name)}</b><span class="muted small">${span(a.date, b.date)} Unterschied, ${photos.of(e.id).length} Fotos</span></span></button></li>`).join('')}</ul>`
+    : '<p class="muted">Fotografiere eine Koralle alle paar Wochen aus demselben Blickwinkel. Ab dem zweiten Foto siehst du hier den Vergleich.</p>'}</section>`;
+}
+/** Bilder kommen verzögert aus der Datenbank und werden nachgetragen. */
+function loadPhotos(root) {
+  root.querySelectorAll('img[data-photo]:not([src])').forEach(async (img) => {
+    try { const url = await photos.url(img.dataset.photo); if (url) img.src = url; } catch { /* Platzhalter bleibt */ }
+  });
+}
+
+const taskCard = (due) => (due.length ? `<section class="card wide"><h2>Heute fällig</h2><ul class="log plain">${due.map(taskRow).join('')}</ul></section>` : '');
 
 function welcome() {
   return `<section class="card stack wide"><h2>Willkommen bei AquaCalc</h2>
@@ -207,6 +334,8 @@ function consumptionBlock(p, c) {
   return `<p class="row"><span>Verbrauch</span><span><b>${fmt(c.need)} ml/Tag</b> <span class="muted small">±${fmt(c.err)}</span></span></p>
     ${c.negative ? '<div class="note warn"><b>Messung prüfen.</b> Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.</div>' : ''}
     ${c.days < 3 ? `<div class="note warn"><b>Kurzes Intervall.</b> Nur ${c.days} ${c.days === 1 ? 'Tag' : 'Tage'} zwischen den Messungen, das Ergebnis ist sehr ungenau.</div>` : ''}
+    ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.date >= c.prev.date && e.date < c.last.date)
+    ? '<div class="note">Zwischen den Messungen gab es einen Wasserwechsel. Er ist nicht eingerechnet und kann den Verbrauch verfälschen.</div>' : ''}
     <details data-key="calc-${p}"><summary>Rechenweg</summary><table class="calc">
       <tr><td>${dateLong(c.prev.date)} bis ${dateLong(c.last.date)}</td><td>${c.days} ${c.days === 1 ? 'Tag' : 'Tage'}</td></tr>
       <tr><td>Pumpe</td><td>${fmt(c.pump)} ml</td></tr>
@@ -231,9 +360,11 @@ function balanceCard(b) {
     : '<p class="ok">KH und Ca sind im Gleichgewicht</p>'}</section>`;
 }
 
-const entryTitle = (e) => (e.type === 'm' ? `${PARAMS[e.param].name} gemessen` : e.type === 'x' ? `${PARAMS[e.param].name}-Einzelgabe`
+const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'n' ? (e.data.kind === 'ww' ? `Wasserwechsel${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+  : e.type === 'm' ? `${R.info(e.param).name} gemessen` : e.type === 'x' ? `${PARAMS[e.param].name}-Einzelgabe`
   : `Pumpendosis${e.param === 'both' ? '' : ` ${PARAMS[e.param].name}`}`);
-const entryValue = (e) => (e.type === 'm' ? `${val(e.param, e.value)} ${PARAMS[e.param].unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : `${fmt(e.value)} ml/Tag`);
+const entryValue = (e) => (e.type === 'i' ? `${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? `${fmt(e.value)} l` : '')
+  : e.type === 'm' ? `${val(e.param, e.value)} ${R.info(e.param).unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : `${fmt(e.value)} ml/Tag`);
 
 function field(label, name, value = '', hint = '', mode = 'decimal') {
   return `<label class="field"><span>${label}${hint ? ` <em>${hint}</em>` : ''}</span>
@@ -243,21 +374,13 @@ const segment = (act, active, items) => `<div class="seg" role="group">${items
   .map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === active}">${l}</button>`).join('')}</div>`;
 
 // --- Rechner ----------------------------------------------------------
-let calcParam = 'kh';
+const tools = createTools({ field, segment, fmt, input, esc }, {
+  settings: () => store.settings,
+  last: (p) => C.measurements(store.entries, p).at(-1)?.value,
+});
 function calcOutput() {
   const f = $('#calc');
-  if (!f) return;
-  const [ist, soll, vol] = ['ist', 'soll', 'vol'].map((n) => C.parseNumber(f.elements[n].value));
-  const p = calcParam;
-  const { name, unit, maxStep } = PARAMS[p];
-  const out = $('#calc-out');
-  if (![ist, soll, vol].every((n) => n > 0)) { out.innerHTML = '<p class="muted">Ist-Wert, Soll-Wert und Volumen eingeben.</p>'; return; }
-  if (soll <= ist) { out.innerHTML = `<p class="ok">Keine Zugabe nötig</p><p class="muted small">${name} liegt bereits am oder über dem Soll-Wert.</p>`; return; }
-  const ml = (soll - ist) * C.mlPerUnit(p, { ...store.settings, volume: vol });
-  const days = Math.ceil((soll - ist) / maxStep - 1e-9);
-  out.innerHTML = `<h2>${esc(brand(p))}</h2><p class="value">${fmt(ml)} <small>ml insgesamt</small></p>
-    <p>${days === 1 ? 'Kann an einem Tag gegeben werden.' : `Auf <b>${days} Tage</b> verteilen, je ${fmt(ml / days)} ml. So steigt ${name} um höchstens ${fmt(maxStep)} ${unit} pro Tag.`}</p>
-    <p class="muted small">Zusätzlich zur laufenden Pumpendosis. Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.</p>`;
+  if (f) $('#calc-out').innerHTML = tools.output(f);
 }
 
 // --- Abgleich ---------------------------------------------------------
@@ -310,8 +433,10 @@ function render() {
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-  $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', more: 'Setup' }[view];
+  $('#title').textContent = { today: demo ? 'AquaCalc Demo' : 'AquaCalc', history: 'Verlauf', calc: 'Rechner', tank: 'Becken', more: 'Setup' }[view];
   renderSync();
+  $('#setup').toggleAttribute('data-on', view === 'more');
+  loadPhotos(main);
   if (view === 'history') drawCharts();
   if (view === 'calc') calcOutput();
 }
@@ -324,6 +449,14 @@ function drawCharts() {
       points, target: p === 'kh' ? store.settings.khTarget : store.settings.caTarget, minSpan: p === 'kh' ? 1 : 30,
       color: `var(--${p})`, label: `${PARAMS[p].name} in ${PARAMS[p].unit}`, fmt: (n) => val(p, n), fmtDate: dateShort,
     });
+  }
+  for (const p of R.EXTRA_KEYS) {
+    const box = $(`[data-chart=${p}]`);
+    const points = C.measurements(store.entries, p).filter((e) => e.date >= from);
+    if (!box || !points.length) continue;
+    const band = R.rangeOf(p, store.settings);
+    lineChart(box, { points, band, minSpan: (band[1] - band[0]) * 1.4, color: 'var(--accent)', label: unitName(p),
+      fmt: (n) => val(p, n), fmtDate: dateShort });
   }
 }
 function go(v) {
@@ -373,10 +506,13 @@ function openSheet(title, body, submit) {
   form.onsubmit = (ev) => {
     ev.preventDefault();
     const err = submit?.(form);
+    if (!form.isConnected) return; // ein Folgeblatt ist schon offen
     if (err) $('.error', form).textContent = err;
     else sheet.close();
   };
+  loadPhotos(sheet);
   if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 const stepper = (label, name, value, step, hint) => `<div class="field"><label for="f-${name}">${label} <em>${hint}</em></label>
   <div class="step"><button type="button" data-act="step" data-n="${-step}" aria-label="weniger">−</button>
@@ -389,14 +525,28 @@ function readDate(f) {
   const d = f.elements.date.value;
   return C.isIsoDate(d) && d <= C.today() ? d : null;
 }
-const LIMITS = { kh: [3, 20], ca: [200, 700] };
+const LIMITS = { kh: [3, 20], ca: [200, 700], ...Object.fromEntries(R.EXTRA_KEYS.map((p) => [p, R.EXTRA[p].limits])) };
+/** Null ist nur bei Nährstoffen und Ähnlichem ein echter Messwert. */
+const validValue = (p, v) => (LIMITS[p][0] === 0 ? v >= 0 : v > 0);
 /** Tippfehler wie 75 statt 7,5 abfangen: beim ersten Mal nachfragen, beim zweiten speichern. */
 function implausible(f, p, v) {
   if (v >= LIMITS[p][0] && v <= LIMITS[p][1]) return '';
   const key = `${p}${v}`;
   if (f.dataset.confirmed === key) return '';
   f.dataset.confirmed = key;
-  return `${PARAMS[p].name} ${fmt(v, 2)} ${PARAMS[p].unit} ist ungewöhnlich. Zum Speichern noch einmal tippen.`;
+  return `${R.info(p).name} ${fmt(v, 3)} ${R.info(p).unit} ist ungewöhnlich. Zum Speichern noch einmal tippen.`;
+}
+
+/** Zeigt beim Eintragen, was gespeichert wird, wenn eine Referenzkorrektur gilt. */
+function refHint(f) {
+  const s = store.settings;
+  const parts = R.REF_KEYS.filter((p) => R.refFactor(p, s) !== 1).map((p) => {
+    const v = f && f.elements[p] ? C.parseNumber(f.elements[p].value) : NaN;
+    return v > 0 ? `${R.info(p).name} ${fmt(R.corrected(p, v, s), 3)} ${R.info(p).unit}` : null;
+  });
+  if (!parts.length) return '';
+  const now = parts.filter(Boolean);
+  return `<p class="note small" id="refhint">${now.length ? `Gespeichert wird der korrigierte Wert: <b>${now.join(', ')}</b>.` : 'Bitte den abgelesenen Wert eintragen. Die Korrektur aus dem Setup rechnet die App ein.'}</p>`;
 }
 
 let addState = { type: 'm', param: 'kh' };
@@ -408,34 +558,41 @@ function drawAdd(date) {
   const { type, param } = addState;
   const list = store.entries;
   const last = (p) => input(C.measurements(list, p).at(-1)?.value);
-  const seg = segment('addtype', type, [['m', 'Messung'], ['x', 'Einzelgabe'], ['d', 'Pumpe']]);
+  const extra = store.settings.active;
+  const seg = segment('addtype', type, [['m', 'Messung'], ['x', 'Einzelgabe'], ['d', 'Pumpe'], ['n', 'Ereignis']]);
   const body = {
     m: () => `${seg}${dateField(date)}
       ${stepper('KH', 'kh', '', 0.1, `dKH${last('kh') ? `, zuletzt ${last('kh')}` : ''}`)}
       ${stepper('Calcium', 'ca', '', 5, `mg/l${last('ca') ? `, zuletzt ${last('ca')}` : ''}`)}
-      <p class="muted small">Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.</p>${saveBtn}`,
+      ${extra.length ? `<div class="pair">${extra.map((p) => field(R.EXTRA[p].name, p, '', [R.EXTRA[p].unit, last(p) && `zuletzt ${last(p)}`].filter(Boolean).join(', '))).join('')}</div>` : ''}
+      <p class="muted small">Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.</p>${refHint()}${saveBtn}`,
     x: () => `${seg}${dateField(date)}${segment('addparam', param, [['kh', 'KH-Lösung'], ['ca', 'Ca-Lösung']])}
       ${stepper('Menge', 'ml', '', 5, 'ml')}<p class="muted small" id="effect">Zählt als nach der Messung des Tages gegeben.</p>${saveBtn}`,
     d: () => `${seg}${dateField(date)}
       ${stepper('Pumpendosis je Lösung', 'ml', input(C.doseOn(list, 'kh', date) ?? undefined), 0.5, 'ml/Tag')}
       <p class="muted small">Gilt ab diesem Tag für KH und Ca gemeinsam.</p>${saveBtn}`,
+    n: () => `${seg}${dateField(date)}${eventFields()}${saveBtn}`,
   }[type]();
   openSheet('Eintragen', body, (f) => {
     const d = readDate(f);
     if (!d) return 'Bitte ein gültiges Datum bis heute wählen.';
     if (type === 'm') {
       const items = [];
-      for (const p of ['kh', 'ca']) {
+      for (const p of ['kh', 'ca', ...extra]) {
         const raw = f.elements[p].value.trim();
         if (!raw) continue;
         const value = C.parseNumber(raw);
-        if (!(value > 0)) return `Der ${PARAMS[p].name}-Wert ist keine gültige Zahl.`;
+        if (!validValue(p, value)) return `${R.info(p).name}: Das ist keine gültige Zahl.`;
         const odd = implausible(f, p, value);
         if (odd) return odd;
-        items.push({ type: 'm', param: p, date: d, value });
+        items.push({ type: 'm', param: p, date: d, value: R.corrected(p, value, store.settings) });
       }
       if (!items.length) return 'Bitte mindestens einen Messwert eingeben.';
       return change(items, [], 'Messung gespeichert') ? '' : 'Nicht gespeichert.';
+    }
+    if (type === 'n') {
+      const e = readEvent(f, d);
+      return typeof e === 'string' ? e : change([e], [], 'Ereignis gespeichert') ? '' : 'Nicht gespeichert.';
     }
     const value = C.parseNumber(f.elements.ml.value);
     if (!(type === 'd' ? value >= 0 : value > 0)) return 'Bitte eine gültige Menge eingeben.';
@@ -443,17 +600,254 @@ function drawAdd(date) {
   });
 }
 
+const FAIL = 'Nicht gespeichert.';
+const BAD_DATE = 'Bitte ein gültiges Datum bis heute wählen.';
+const deleteBtn = (id, label) => `<button type="button" class="btn danger" data-act="delete" data-id="${esc(id)}">${label}</button>`;
+const options = (items, active) => items.map(([v, l]) => `<option value="${v}"${v === active ? ' selected' : ''}>${l}</option>`).join('');
+
+// Ereignis: Wasserwechsel oder Notiz
+const eventFields = (e) => `<label class="field"><span>Art</span><select name="kind">${options([['ww', 'Wasserwechsel'], ['note', 'Notiz']], e?.data.kind ?? 'ww')}</select></label>
+  <div class="only-ww">${field('Menge', 'liters', e?.value ? input(e.value) : '', 'Liter')}</div>
+  <label class="field"><span>Notiz</span><textarea name="text" rows="3" maxlength="500">${esc(e?.data.text ?? '')}</textarea></label>`;
+function readEvent(f, date) {
+  const kind = f.elements.kind.value;
+  const text = f.elements.text.value.trim();
+  const liters = kind === 'ww' ? C.parseNumber(f.elements.liters.value) : 0;
+  if (kind === 'ww' && !(liters > 0)) return 'Bitte die gewechselte Menge in Litern eingeben.';
+  if (kind === 'note' && !text) return 'Bitte eine Notiz eingeben.';
+  return { type: 'n', param: 'doc', date, value: liters, data: { kind, text } };
+}
+
+function openTask(id) {
+  const e = store.entries.find((x) => x.id === id);
+  openSheet(e ? 'Aufgabe ändern' : 'Aufgabe anlegen', `${field('Was ist zu tun?', 'text', e?.data.text ?? '', '', 'text')}
+    <label class="field"><span>Nächster Termin</span><input type="date" name="date" value="${e?.date ?? C.today()}"></label>
+    ${field('Wiederholen alle', 'every', e ? (e.value || '') : '14', 'Tage, leer für einmalig')}${saveBtn}${e ? deleteBtn(id, 'Aufgabe löschen') : ''}`, (f) => {
+    const text = f.elements.text.value.trim();
+    const date = f.elements.date.value;
+    const raw = f.elements.every.value.trim();
+    const value = raw ? C.parseNumber(raw) : 0;
+    if (!text) return 'Bitte eintragen, was zu tun ist.';
+    if (!C.isIsoDate(date)) return 'Bitte ein gültiges Datum wählen.';
+    if (!Number.isInteger(value) || value < 0 || value > 3650) return 'Bitte ganze Tage eingeben, zum Beispiel 14.';
+    return change([{ ...(e && { id }), type: 'r', param: 'doc', date, value, data: { text } }], [], 'Aufgabe gespeichert') ? '' : FAIL;
+  });
+}
+
+const living = () => store.entries.filter((e) => e.type === 'a' && !e.data.gone);
+const LEVEL = { 1: 'einfach', 2: 'mittel', 3: 'anspruchsvoll' };
+function speciesFacts(sp) {
+  const rows = [['Pflege', LEVEL[sp.care]], sp.kind && ['Art', sp.kind], sp.size && ['Größe', `bis etwa ${sp.size} cm`],
+    sp.min && ['Becken', `ab ${sp.min} Liter`], sp.light && ['Licht', sp.light], sp.flow && ['Strömung', sp.flow]].filter(Boolean);
+  return `<p>${esc(sp.text)}</p><table class="calc">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+}
+const speciesNotes = (sp, self, count) => S.speciesWarnings(sp, { volume: store.settings.volume, animals: living(), self, count })
+  .map((w) => `<div class="note warn">${esc(w)}</div>`).join('');
+
+let catalogGroup = '';
+function openCatalog(query = '') {
+  openSheet('Artenkatalog', `<label class="field"><span>Suchen</span><input id="catalog-q" name="q" value="${esc(query)}" autocomplete="off" placeholder="Name, deutsch oder lateinisch"></label>
+    ${segment('cataloggroup', catalogGroup, [['', 'Alle'], ['fish', 'Fische'], ['coral', 'Korallen'], ['other', 'Andere']])}
+    <ul class="log plain" id="catalog"></ul>
+    <p class="muted small">Kurztexte und Größen sind Richtwerte. Die Beckengrößen lehnen sich an die österreichische Tierhaltungsverordnung (Stand 2017) an.</p>`, () => ' '); // Eingabetaste im Suchfeld soll nicht schließen
+  drawCatalog();
+}
+function drawCatalog() {
+  const out = $('#catalog', sheet);
+  if (!out) return;
+  const list = S.searchSpecies($('#catalog-q', sheet).value, catalogGroup);
+  out.innerHTML = list.map((s) => `<li><button type="button" data-act="species" data-id="${s.id}"><span>${s.de}<span class="muted small"><i>${s.la}</i></span></span></button></li>`).join('')
+    || '<li class="muted">Nicht im Katalog. Du kannst das Tier trotzdem frei eintragen.</li>';
+}
+function openSpecies(id) {
+  const sp = S.speciesById(id);
+  openSheet(sp.de, `<p class="muted"><i>${sp.la}</i></p>${speciesNotes(sp)}${speciesFacts(sp)}
+    <button type="button" class="btn" data-act="animal" data-art="${id}">Ins Becken eintragen</button>
+    <button type="button" class="btn soft" data-act="catalog">Zurück zum Katalog</button>`);
+}
+
+function openAnimal(id, art) {
+  const e = store.entries.find((x) => x.id === id);
+  const pick = !e && S.speciesById(art);
+  const d = e?.data ?? (pick ? { name: pick.de, group: pick.group } : {});
+  const sp = e ? S.speciesById(d.art) : null;
+  openSheet(e ? esc(d.name) : 'Tier eintragen', `${sp ? `${speciesNotes(sp, id, e.value)}<details><summary>Pflege</summary><p class="muted"><i>${sp.la}</i></p>${speciesFacts(sp)}</details>` : ''}
+    ${e ? `${photoGrid(photos.of(id))}<div class="btns"><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">Foto hinzufügen</button>
+      ${photos.of(id).length > 1 ? `<button type="button" class="btn soft" data-act="compare" data-owner="${esc(id)}">Vergleichen</button>` : ''}</div>` : ''}
+    ${field('Name oder Art', 'name', d.name ?? '', '', 'text').replace('<input', '<input list="species"')}
+    <datalist id="species">${S.SPECIES.map((s) => `<option value="${s.de}">${s.la}</option>`).join('')}</datalist>
+    <div class="pair"><label class="field"><span>Gruppe</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
+    ${field('Anzahl', 'count', input(e?.value ?? 1))}</div>
+    <label class="field"><span>Eingesetzt am</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
+    ${e ? `<label class="field"><span>Nicht mehr im Becken seit <em>leer, solange es da ist</em></span><input type="date" name="gone" value="${d.gone}" max="${C.today()}"></label>` : ''}
+    <label class="field"><span>Notiz</span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}${e ? deleteBtn(id, 'Tier löschen') : ''}`, (f) => {
+    const name = f.elements.name.value.trim();
+    const date = readDate(f);
+    const value = C.parseNumber(f.elements.count.value);
+    const gone = f.elements.gone?.value ?? '';
+    if (!name) return 'Bitte einen Namen eingeben.';
+    if (!date) return BAD_DATE;
+    if (!Number.isInteger(value) || value < 1) return 'Bitte eine ganze Anzahl ab 1 eingeben.';
+    if (gone && (gone < date || gone > C.today())) return 'Das Enddatum muss zwischen dem Einsetzen und heute liegen.';
+    return change([{ ...(e && { id }), type: 'a', param: 'doc', date, value,
+      data: { name, art: S.matchSpecies(name)?.id ?? (name === d.name ? d.art : ''), group: f.elements.group.value, note: f.elements.note.value, gone } }], [], 'Tier gespeichert') ? '' : FAIL;
+  });
+}
+
+/** Aufnahmetag aus dem Foto, sonst heute. */
+async function photoDate(file) {
+  const day = takenOn(await file.slice(0, 131072).arrayBuffer());
+  return day && day <= C.today() ? day : C.today();
+}
+// Gewählte Fotos verkleinern und speichern
+function pickPhotos(owner) {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
+  i.onchange = async () => {
+    toast(i.files.length > 1 ? 'Fotos werden gespeichert …' : 'Foto wird gespeichert …');
+    let n = 0;
+    let failed = '';
+    for (const file of i.files) {
+      try { await photos.add(await shrink(file), { owner, date: await photoDate(file) }); n++; } catch (err) {
+        failed = err?.name === 'QuotaExceededError' ? 'Der Speicher des Geräts ist voll.' : `„${file.name}“ ließ sich nicht speichern.`;
+      }
+    }
+    if (n) navigator.storage?.persist?.();
+    toast(failed || (n > 1 ? `${n} Fotos gespeichert` : 'Foto gespeichert'));
+    render();
+    // Offenes Tier aktualisieren, ohne Eingaben zu verwerfen
+    const grid = owner !== 'tank' && sheet.open && $(`[data-act=addphoto][data-owner="${owner}"]`, sheet) && $('.photos', sheet);
+    if (grid) { grid.outerHTML = photoGrid(photos.of(owner)); loadPhotos(sheet); }
+  };
+  i.click();
+}
+const viewer = createViewer({
+  photos, esc, date: dateFull, onEdit: openPhoto,
+  title: (p) => store.entries.find((e) => e.id === p.owner)?.data.name ?? 'Becken',
+});
+function openPhoto(id) {
+  const p = photos.items.find((x) => x.id === id);
+  if (!p) return;
+  const animals = store.entries.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, 'de'));
+  const animal = animals.find((e) => e.id === p.owner);
+  openSheet(animal ? esc(animal.data.name) : 'Becken', `<img class="photo" data-photo="${esc(id)}" alt="Foto vom ${dateFull(p.date)}">
+    ${dateField(p.date)}
+    <label class="field"><span>Gehört zu</span><select name="owner">${options([['tank', 'Ganzes Becken'], ...animals.map((e) => [esc(e.id), esc(e.data.name)])], esc(animal?.id ?? 'tank'))}</select></label>
+    <label class="field"><span>Kommentar</span><textarea name="text" rows="2" maxlength="300">${esc(p.text)}</textarea></label>${saveBtn}
+    <button type="button" class="btn danger" data-act="askphoto" data-id="${esc(id)}">Foto löschen</button>`, (f) => {
+    const date = readDate(f);
+    if (!date) return BAD_DATE;
+    photos.update(id, { date, owner: f.elements.owner.value, text: f.elements.text.value.trim() }).then(() => { render(); toast('Foto gespeichert'); }, () => toast(FAIL));
+    return '';
+  });
+}
+
+// ICP: erst einlesen, dann zur Kontrolle anzeigen, dann speichern
+let icpFile = 0;
+function openIcpImport() {
+  openSheet('Analyse einlesen', `<p>Wähle den Bericht deines Labors aus. Vor dem Speichern siehst du alle erkannten Werte.</p>
+    <button type="button" class="btn" data-act="icpfile">PDF oder CSV auswählen</button>
+    <label class="field"><span>Oder Text aus dem Bericht einfügen</span><textarea name="text" rows="6"></textarea></label>
+    <button class="btn soft">Text auswerten</button>`, (f) => {
+    const r = I.parseReport(f.elements.text.value, { today: C.today() });
+    if (!Object.keys(r.values).length) return 'Im Text wurden keine Messwerte gefunden. Er sollte Elementnamen und Zahlen enthalten.';
+    openIcpCheck(r);
+    return ' ';
+  });
+}
+function pickIcp() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = '.pdf,.csv,.txt,application/pdf,text/csv,text/plain';
+  i.onchange = async () => {
+    const file = i.files[0];
+    if (!file) return;
+    const run = ++icpFile;
+    const show = (msg) => { const el = $('.error', sheet); if (el) el.textContent = msg; };
+    toast('Bericht wird gelesen …');
+    try {
+      const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+      const text = pdf ? await I.pdfText(new Uint8Array(await file.arrayBuffer())) : await file.text();
+      if (run !== icpFile || !sheet.open) return;
+      const r = I.parseReport(text, { today: C.today(), csv: /\.csv$/i.test(file.name) });
+      hideToast();
+      if (Object.keys(r.values).length) openIcpCheck(r);
+      else show(text.trim() ? 'In der Datei wurden keine Messwerte erkannt.' : 'Das PDF enthält nur ein Bild. Bitte die Werte aus der Labor-Webseite kopieren und unten einfügen.');
+    } catch { hideToast(); show('Die Datei ließ sich nicht lesen. Du kannst den Text aus dem Bericht kopieren und unten einfügen.'); }
+  };
+  i.click();
+}
+/** r = {date, lab, values}; id = gespeicherte Analyse, die geändert wird */
+function openIcpCheck(r, id) {
+  const found = I.KEYS.filter((k) => r.values[k] !== undefined);
+  const rest = I.KEYS.filter((k) => r.values[k] === undefined);
+  const cell = (k) => field(I.ELEMENTS[k].name, k, r.values[k] === undefined ? '' : fmt(r.values[k], 4), I.ELEMENTS[k].unit);
+  openSheet(id ? 'Analyse ändern' : 'Werte prüfen', `${id ? '' : `<p><b>${found.length} Werte erkannt.</b> Bitte mit dem Bericht vergleichen, auch die Einheiten. 0 heißt nicht nachweisbar.</p>`}
+    <div class="pair"><label class="field"><span>Probenahme</span><input type="date" name="date" value="${r.date ?? ''}" max="${C.today()}"></label>${field('Labor', 'lab', r.lab, '', 'text')}</div>
+    <div class="pair">${found.map(cell).join('')}</div>
+    <details><summary>Fehlende Werte ergänzen</summary><div class="pair">${rest.map(cell).join('')}</div></details>
+    ${id ? '' : `<label class="check"><input type="checkbox" name="log" checked><span>Magnesium, Kalium, Strontium, Bor, Jod und Silikat auch in den Verlauf übernehmen</span></label>
+    <p class="muted small">KH und Calcium bleiben nur in der Analyse, damit sie deine Dosierempfehlung nicht verändern.</p>`}${saveBtn}`, (f) => {
+    const date = readDate(f);
+    if (!date) return 'Bitte das Datum der Probenahme eintragen.';
+    const values = {};
+    for (const k of I.KEYS) {
+      const raw = f.elements[k].value.trim();
+      if (!raw) continue;
+      values[k] = C.parseNumber(raw);
+      if (!(values[k] >= 0)) return `${I.ELEMENTS[k].name}: Das ist keine gültige Zahl.`;
+    }
+    const n = Object.keys(values).length;
+    if (!n) return 'Bitte mindestens einen Wert eintragen.';
+    const report = { ...(id && { id }), type: 'i', param: 'doc', date, value: n, data: { lab: f.elements.lab.value.trim(), values } };
+    const extra = f.elements.log?.checked ? I.asMeasurements(values, date, store.entries) : [];
+    return change([report, ...extra], [], 'Analyse gespeichert') ? '' : FAIL;
+  });
+}
+function openIcp(id) {
+  const e = store.entries.find((x) => x.id === id);
+  if (!e) return;
+  const s = store.settings;
+  const prev = reports(store.entries).find((x) => x.date < e.date);
+  const rows = (keys) => keys.map((k) => {
+    const v = e.data.values[k];
+    const r = I.rate(k, v, s);
+    const [lo, hi] = I.icpRange(k, s);
+    const old = prev?.data.values[k];
+    return `<tr><td>${I.ELEMENTS[k].name}<span class="muted small">${lo ? `${fmt(lo, 2)} bis ${fmt(hi, 2)}` : `bis ${fmt(hi, 2)}`} ${I.ELEMENTS[k].unit}</span></td>
+      <td><b class="${r ? 'off' : ''}">${v === 0 ? 'n. n.' : icpNum(v)}</b><span class="small ${r ? 'off' : 'muted'}">${['zu niedrig', '', 'zu hoch', 'deutlich zu hoch'][r + 1]}</span>
+      ${old === undefined ? '' : `<span class="muted small">zuvor ${old === 0 ? 'n. n.' : icpNum(old)}</span>`}</td></tr>`;
+  }).join('');
+  const keys = I.KEYS.filter((k) => e.data.values[k] !== undefined);
+  const off = keys.filter((k) => I.rate(k, e.data.values[k], s));
+  const fine = keys.filter((k) => !off.includes(k));
+  openSheet(icpTitle(e), `<p class="muted">Probe vom ${dateFull(e.date)}${prev ? `, verglichen mit ${dateFull(prev.date)}` : ''}</p>
+    ${off.length ? `<div><h3>Außerhalb des Bereichs</h3><table class="calc icp">${rows(off)}</table></div>` : '<p class="ok">Alle Werte im Bereich</p>'}
+    ${fine.length ? `<details${off.length ? '' : ' open'}><summary>Im Bereich (${fine.length})</summary><table class="calc icp">${rows(fine)}</table></details>` : ''}
+    <p class="muted small">Die Bereiche sind übliche Richtwerte. Maßgeblich sind Bericht und Empfehlung deines Labors, n. n. heißt nicht nachweisbar.</p>
+    <button type="button" class="btn soft" data-act="icpedit" data-id="${esc(id)}">Werte ändern</button>${deleteBtn(id, 'Analyse löschen')}`);
+}
+
 function openEdit(id) {
   const e = store.entries.find((x) => x.id === id);
   if (!e) return;
-  const unit = e.type === 'm' ? PARAMS[e.param].unit : e.type === 'x' ? 'ml' : 'ml/Tag';
-  const step = e.type === 'm' ? PARAMS[e.param].step : e.type === 'x' ? 5 : 0.5;
+  if (e.type === 'i') { openIcp(id); return; }
+  if (e.type === 'n') {
+    openSheet('Ereignis ändern', `${dateField(e.date)}${eventFields(e)}${saveBtn}${deleteBtn(id, 'Eintrag löschen')}`, (f) => {
+      const date = readDate(f);
+      if (!date) return BAD_DATE;
+      const next = readEvent(f, date);
+      return typeof next === 'string' ? next : change([{ ...next, id }], [], 'Änderung gespeichert') ? '' : FAIL;
+    });
+    return;
+  }
+  const unit = e.type === 'm' ? R.info(e.param).unit : e.type === 'x' ? 'ml' : 'ml/Tag';
+  const step = e.type === 'm' ? R.info(e.param).step : e.type === 'x' ? 5 : 0.5;
   openSheet(entryTitle(e), `${dateField(e.date)}${stepper('Wert', 'value', input(e.value), step, unit)}${saveBtn}
-    <button type="button" class="btn danger" data-act="delete" data-id="${esc(id)}">Eintrag löschen</button>`, (f) => {
+    ${deleteBtn(id, 'Eintrag löschen')}`, (f) => {
     const date = readDate(f);
     if (!date) return 'Bitte ein gültiges Datum bis heute wählen.';
     const value = C.parseNumber(f.elements.value.value);
-    if (!(e.type === 'd' ? value >= 0 : value > 0)) return 'Bitte eine gültige Zahl eingeben.';
+    if (!(e.type === 'd' ? value >= 0 : e.type === 'm' ? validValue(e.param, value) : value > 0)) return 'Bitte eine gültige Zahl eingeben.';
     const odd = e.type === 'm' && implausible(f, e.param, value);
     if (odd) return odd;
     const next = { type: e.type, param: e.param, date, value };
@@ -532,13 +926,23 @@ function pickFiles() {
     const tables = {};
     const unknown = [];
     let merged = null;
+    let photoCount = 0;
+    let photoError = false;
+    let hint = '';
     for (const f of i.files) {
       const text = await f.text();
       if (text.trimStart().startsWith('{')) {
         try {
           const d = JSON.parse(text);
-          if (d.app !== 'aquacalc' || !Array.isArray(d.entries)) throw 0;
-          merged = (merged ?? 0) + store.merge(d);
+          const transfer = d.app === 'aquacalc-import'; // aus AquaCalculator, siehe legacy.js
+          if ((d.app !== 'aquacalc' && !transfer) || !Array.isArray(d.entries)) throw 0;
+          if (transfer) {
+            const r = withoutOverlap(store.entries, d.entries);
+            merged = (merged ?? 0) + store.merge({ entries: r.entries });
+            if (r.waiting.length) hint = ' KH und Calcium fehlen noch: Lies zuerst deine bisherigen AquaCalc-Daten ein und danach diese Datei noch einmal.';
+            else if (r.skipped) hint = ` ${r.skipped} Werte für KH und Calcium ausgelassen, weil sie sich mit deinen überschneiden.`;
+          } else merged = (merged ?? 0) + store.merge(d);
+          try { photoCount += await photos.import(d.photos); } catch { photoError = true; }
         } catch { unknown.push(f.name); }
       } else {
         const rows = parseCsv(text);
@@ -548,16 +952,22 @@ function pickFiles() {
     }
     if (sheet.open) sheet.close();
     if (Object.keys(tables).length) takeOver(tables);
-    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert.`); }
+    else if (merged !== null) { go('today'); toast(`Sicherung eingelesen, ${merged} Einträge geändert${photoCount ? `, ${photoCount} Fotos übernommen` : ''}.${photoError ? ' Nicht alle Fotos ließen sich speichern.' : ''}${hint}`); }
     if (unknown.length) toast(`Nicht erkannt: ${unknown.join(', ')}`);
   };
   i.click();
 }
-function downloadBackup() {
+async function downloadBackup() {
+  let pics = [];
+  if (photos.items.length) {
+    toast('Sicherung wird erstellt …');
+    try { pics = await photos.export(); } catch { toast('Die Fotos ließen sich nicht lesen. Es wurde keine Sicherung erstellt.'); return; }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([store.backup()], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([store.backup(pics)], { type: 'application/json' }));
   a.download = `aquacalc-${C.today()}.json`;
   a.click();
+  if (pics.length) toast(`Sicherung mit ${pics.length} ${pics.length === 1 ? 'Foto' : 'Fotos'} erstellt`);
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function copy(text, msg) {
@@ -584,14 +994,41 @@ const actions = {
     const cur = C.parseNumber(i.value);
     // Leeres Feld startet beim letzten Messwert
     const start = PARAMS[i.name] ? C.measurements(store.entries, i.name).at(-1)?.value ?? store.settings[`${i.name}Target`] : 0;
-    i.value = input(Math.max(0, Number(((Number.isNaN(cur) ? start : cur) + n).toFixed(2))));
+    i.value = input(Math.max(0, Number(((Number.isNaN(cur) ? start : cur) + n).toFixed(3))));
     effect();
   },
   edit: (d) => openEdit(d.id),
   delete: (d) => { sheet.close(); change([], [d.id], 'Eintrag gelöscht'); },
   close: () => sheet.close(),
   range: (d) => { range = Number(d.n); render(); },
-  calcparam: (d) => { calcParam = d.v; render(); },
+  tool: (d) => { tools.setTool(d.v); render(); },
+  toolopt: (d) => { tools.setOption(d.v); render(); },
+  task: (d) => openTask(d.id),
+  animal: (d) => openAnimal(d.id, d.art),
+  catalog: () => openCatalog(),
+  cataloggroup: (d, b) => {
+    catalogGroup = d.v;
+    b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    drawCatalog();
+  },
+  species: (d) => openSpecies(d.id),
+  icp: (d) => openIcp(d.id),
+  icpnew: openIcpImport,
+  icpfile: pickIcp,
+  icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
+  addphoto: (d) => pickPhotos(d.owner),
+  morephotos: () => { photoLimit += 24; render(); },
+  photo: (d) => { const p = photos.items.find((x) => x.id === d.id); if (p) viewer.open(sheet.open ? photos.of(p.owner) : photos.items, d.id); },
+  compare: (d) => viewer.compare(photos.of(d.owner)),
+  askphoto: (d) => openSheet('Foto löschen?', '<p>Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</p><button class="btn danger">Endgültig löschen</button>', () => {
+    photos.remove(d.id).then(() => { render(); toast('Foto gelöscht'); }, () => toast('Das Foto ließ sich nicht löschen.'));
+  }),
+  done(d) {
+    const e = store.entries.find((x) => x.id === d.id);
+    if (!e) return;
+    const next = R.nextTask(e, C.today());
+    change(next ? [next] : [], next ? [] : [e.id], next ? `Erledigt, wieder am ${dateLong(next.date)}` : 'Erledigt');
+  },
   activate: (d) => change(C.newDose(store.entries, C.today(), Number(d.dose)), [], `Dosis ${fmt(Number(d.dose))} ml gilt ab heute. Pumpe umstellen!`),
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], `${fmt(Number(d.ml))} ml gebucht`),
   sync: () => runSync().then(render),
@@ -602,10 +1039,12 @@ const actions = {
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
-  reset: () => openSheet('Alles löschen?', `<p>Einträge, Einstellungen und Verbindung werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
-    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); go('today'); }),
+  reset: () => openSheet('Alles löschen?', `<p>Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${store.sync?.url ? ' Das Google Sheet bleibt unverändert.' : ''}</p>
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { store.reset(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
+  const hint = $('#refhint', sheet);
+  if (hint) hint.outerHTML = refHint($('form', sheet));
   const out = $('#effect', sheet);
   if (!out) return;
   const p = addState.param;
@@ -622,19 +1061,61 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('input', (ev) => {
   if (ev.target.closest('#calc')) calcOutput();
   if (ev.target.closest('#sheet')) effect();
+  if (ev.target.id === 'catalog-q') drawCatalog();
 });
 document.addEventListener('submit', (ev) => ev.preventDefault());
 main.addEventListener('change', (ev) => {
+  if (ev.target.matches('[data-toolunit]')) { tools.setOption(ev.target.value); ev.target.blur(); render(); return; }
+  if (ev.target.closest('#calc')) { calcOutput(); return; }
   const f = ev.target.closest('[data-settings]');
   if (!f) return;
   const { name, value } = ev.target;
+  if (name === 'active') { saveActive(f); return; }
+  if (/^(own|ref):/.test(name)) { saveRef(f, name.split(':')[1]); return; }
+  if (name.includes(':')) { saveRange(f, name.split(':')[1]); return; }
+  const optional = ['mgFactor', 'saltKh', 'saltCa', 'saltMg'].includes(name);
   const text = ['strategy', 'khBrand', 'caBrand'].includes(name);
-  const v = text ? value.trim() : C.parseNumber(value);
+  const v = text ? value.trim() : optional && !value.trim() ? 0 : C.parseNumber(value);
   const err = $('.error', f);
-  if (text ? !v : !(v > 0)) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
+  if (text ? !v : !(v > 0 || (optional && v === 0))) { err.textContent = 'Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.'; return; }
   err.textContent = '';
   try { store.saveSettings({ [name]: v }); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
 });
+
+function saveSetup(patch) {
+  try { store.saveSettings(patch); toast('Gespeichert'); } catch { toast('Speichern fehlgeschlagen.'); }
+}
+function saveActive(f) {
+  saveSetup({ active: [...f.querySelectorAll('[name=active]:checked')].map((c) => c.value) });
+  const box = document.activeElement?.value;
+  document.activeElement?.blur?.(); // sonst zeichnet render() nicht neu
+  render();
+  $(`[name=active][value="${box}"]`)?.focus({ preventScroll: true });
+}
+function saveRef(f, p) {
+  const raw = ['own', 'ref'].map((k) => f.elements[`${k}:${p}`].value.trim());
+  const err = $('.error', f);
+  err.textContent = '';
+  const refs = { ...store.settings.refs };
+  if (!raw[0] && !raw[1]) {
+    if (!refs[p]) return;
+    delete refs[p];
+  } else if (!raw[0] || !raw[1]) return; // erst speichern, wenn beide Werte da sind
+  else {
+    const [own, ref] = raw.map(C.parseNumber);
+    if (!(own > 0 && ref > 0)) { err.textContent = `${R.info(p).name}: Bitte zwei gültige Zahlen eingeben.`; return; }
+    if (ref / own < 0.5 || ref / own > 1.5) { err.textContent = `${R.info(p).name}: Die Werte liegen zu weit auseinander. Bitte Zahlen und Test prüfen.`; return; }
+    refs[p] = [own, ref];
+  }
+  saveSetup({ refs });
+}
+function saveRange(f, p) {
+  const lo = C.parseNumber(f.elements[`lo:${p}`].value);
+  const hi = C.parseNumber(f.elements[`hi:${p}`].value);
+  const ok = lo >= 0 && hi > lo;
+  $('.error', f).textContent = ok ? '' : `${R.EXTRA[p].name}: „von“ muss kleiner sein als „bis“. Der alte Bereich gilt weiter.`;
+  if (ok) saveSetup({ ranges: { ...store.settings.ranges, [p]: [lo, hi] } });
+}
 
 store.subscribe((source) => {
   // Im Setup nicht neu zeichnen, solange dort getippt wird
@@ -649,6 +1130,8 @@ let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (view === 'history') drawCharts(); } });
 
 render();
+if (demo) import('./demo-photos.js').then((m) => m.addDemoPhotos(photos, store.entries.find((e) => e.data?.group === 'coral').id, C.today())).then(render, () => {});
+photos.load().then(() => { if (photos.items.length) render(); }, () => {}); // ohne Datenbank läuft der Rest weiter
 if (store.broken) toast('Die gespeicherten Daten waren unlesbar und wurden beiseitegelegt.');
 if (!demo) {
   navigator.storage?.persist?.();
