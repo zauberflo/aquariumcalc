@@ -8,6 +8,7 @@ import { KEYS as ICP_KEYS } from './icp.js';
 const KEY = 'aquacalc.v1';
 
 export const DEFAULTS = {
+  name: '',
   volume: 572, khBrand: 'Oceamo Duo KH', caBrand: 'Oceamo Duo Ca',
   khFactor: 10, caFactor: 14.2, khTarget: 7.5, caTarget: 420,
   strategy: 'mean', updatedAt: 0,
@@ -48,6 +49,7 @@ export function cleanEntry(e) {
 export function cleanSettings(s) {
   const out = { ...DEFAULTS };
   if (!s || typeof s !== 'object') return out;
+  out.name = text(s.name, 40);
   for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget']) if (num(s[k], 0.01)) out[k] = s[k];
   for (const k of ['khBrand', 'caBrand']) if (typeof s[k] === 'string' && s[k].trim()) out[k] = s[k].trim().slice(0, 60);
   if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
@@ -87,27 +89,24 @@ export const entryId = (type, param, date) =>
 
 const fresh = () => ({ settings: { ...DEFAULTS }, entries: [], sync: null });
 
-export function createStore({ storage = globalThis.localStorage, initial } = {}) {
+export function createStore({ storage = globalThis.localStorage, key = KEY } = {}) {
   let state = fresh();
   let broken = false;
   const listeners = new Set();
 
-  if (initial) state = { ...fresh(), ...initial };
-  else {
-    const raw = storage?.getItem(KEY);
-    if (raw) {
-      try {
-        const d = JSON.parse(raw);
-        state = { settings: cleanSettings(d.settings), entries: mergeEntries([], d.entries ?? []), sync: d.sync ?? null };
-      } catch {
-        broken = true; // Rohdaten beiseitelegen statt überschreiben
-        storage.setItem(KEY + '.defekt', raw);
-      }
+  const raw = storage?.getItem(key);
+  if (raw) {
+    try {
+      const d = JSON.parse(raw);
+      state = { settings: cleanSettings(d.settings), entries: mergeEntries([], d.entries ?? []), sync: d.sync ?? null };
+    } catch {
+      broken = true; // Rohdaten beiseitelegen statt überschreiben
+      storage.setItem(key + '.defekt', raw);
     }
   }
 
   const persist = () => {
-    if (!initial) storage?.setItem(KEY, JSON.stringify(state)); // wirft bei vollem Speicher
+    storage?.setItem(key, JSON.stringify(state)); // wirft bei vollem Speicher
   };
   const commit = (next, source) => {
     const before = state;
@@ -160,7 +159,5 @@ export function createStore({ storage = globalThis.localStorage, initial } = {})
       return changed;
     },
     payload: () => ({ settings: state.settings, entries: state.entries }),
-    backup: (photos = []) => JSON.stringify({ app: 'aquacalc', version: 1, settings: state.settings, entries: state.entries, photos }, null, 1),
-    reset() { commit(fresh(), 'reset'); },
   };
 }

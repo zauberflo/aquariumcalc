@@ -29,7 +29,11 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .top { display: flex; align-items: center; gap: 10px; max-width: 1040px; margin: auto;
   padding: calc(14px + env(safe-area-inset-top)) 16px 10px; }
 .top img { border-radius: 9px; }
-.top h1 { font-size: 1.375rem; font-weight: 700; flex: 1; }
+.top .heading { flex: 1; min-width: 0; }
+.top h1 { font-size: 1.375rem; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tankswitch { display: block; max-width: 100%; min-height: 44px; margin: -14px 0 -10px; border: 0; padding: 0; background: none; color: var(--accent);
+  font-size: .9375rem; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tankswitch::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 4px 3px 8px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .sync { border: 0; background: none; color: var(--muted); font-size: .875rem; min-height: 44px; padding: 0 4px; }
 .gear { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; }
 .gear svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -126,6 +130,13 @@ details[open] summary::after { transform: rotate(90deg); }
 .task .btn { width: auto; flex: none; min-height: 44px; padding: 6px 14px; }
 .off { color: var(--warn); font-weight: 600; }
 .log > li:first-child > button, .log > .task:first-child { border-top: 0; }
+
+/* Aquarien */
+.tanks li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.tanks li:first-child { border-top: 0; }
+.tanks .pick { border-top: 0; flex: 1; min-width: 0; min-height: 60px; }
+.tanks [aria-current=true] b { color: var(--accent); }
+.tanks .btn { width: auto; flex: none; min-height: 44px; padding: 6px 14px; }
 
 /* Fotos, ICP, Katalog */
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
