@@ -1471,6 +1471,23 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); }
 });
 addEventListener('online', () => queueSync(100));
+// iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
+// dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
+const probe = document.createElement('div');
+probe.className = 'probe';
+document.body.append(probe);
+function placeNav() {
+  const { paddingLeft, paddingRight } = getComputedStyle(probe);
+  const left = parseFloat(paddingLeft), right = parseFloat(paddingRight);
+  const side = innerHeight < 520 || Math.abs(right - left) < 60 ? '' : right > left ? 'right' : 'left';
+  if ((document.documentElement.dataset.rail ?? '') === side) return;
+  if (side) document.documentElement.dataset.rail = side;
+  else delete document.documentElement.dataset.rail;
+  if (view === 'history') drawCharts();
+}
+placeNav();
+new ResizeObserver(placeNav).observe(probe);
+
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (view === 'history') drawCharts(); } });
 
