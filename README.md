@@ -26,6 +26,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/tanks.js` | Mehrere Aquarien: je eigener Speicherstand, Sicherung und Einlesen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
+| `docs/js/push.js` | Mitteilungen: Anmeldung dieses Geräts beim Mitteilungsdienst |
 | `docs/js/app.js`, `chart.js` | Oberfläche |
 
 Neue Dateien müssen in die Liste in `docs/sw.js`, sonst fehlen sie offline.
@@ -44,6 +45,11 @@ PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; 
 Fotos: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem Ordner in Google Drive. Sie
 reisen einzeln (`photoput`, `photoget`), nachdem `sync` die Listen verglichen hat. Antwortet `sync` ohne
 `photos`, läuft im Sheet noch die ältere Fassung des Skripts, und nur die Einträge gleichen sich ab.
+
+Mitteilungen: Jedes Gerät meldet sich mit einem eigenen Schlüsselpaar bei Web Push an und gibt die Anmeldung beim
+Abgleich an das Skript (`remind`). Dort prüft `erinnern` stündlich die fälligen Aufgaben und verschickt die Mitteilung
+selbst, verschlüsselt nach RFC 8291 und unterschrieben nach RFC 8292. Apps Script kennt weder P-256 noch AES-GCM, deshalb
+stehen beide in `gas.js`. Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
 damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.

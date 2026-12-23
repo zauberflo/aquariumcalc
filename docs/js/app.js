@@ -5,6 +5,7 @@ import { createTanks, memoryStorage, readBackup } from './tanks.js';
 import { convertLegacy, detectTable, parseCsv } from './legacy.js';
 import { syncScript } from './gas.js';
 import * as Sync from './sync.js';
+import * as Push from './push.js';
 import { lineChart } from './chart.js';
 import { createTools } from './tools.js';
 import * as I from './icp.js';
@@ -39,6 +40,12 @@ function ago(iso) {
 // --- Zustand ----------------------------------------------------------
 const demo = globalThis.AQUACALC_DEMO || new URLSearchParams(location.search).has('demo');
 const tanks = createTanks(demo ? { storage: demoStorage() } : {});
+// Tipp auf eine Mitteilung: gleich das gemeinte Aquarium zeigen
+const wanted = (url) => { const id = new URL(url).searchParams.get('aquarium'); return tanks.list.some((t) => t.id === id) ? id : null; };
+if (new URLSearchParams(location.search).has('aquarium')) {
+  try { if (wanted(location.href)) tanks.open(wanted(location.href)); } catch { /* voller Speicher: bisheriges Aquarium zeigen */ }
+  history.replaceState(null, '', location.pathname);
+}
 let store = tanks.store; // das gewählte Aquarium
 const photos = createPhotos({ memory: demo });
 photos.use(tanks.active);
@@ -53,7 +60,7 @@ let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
 let icpAll = false;
 const syncStates = new WeakMap(); // je Aquarium
-const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null, photosLeft: 0, photoError: '', oldScript: false };
+const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null, photosLeft: 0, photoError: '', oldScript: false, canRemind: null, remindError: '' };
 const brand = (p) => (p === 'kh' ? store.settings.khBrand : store.settings.caBrand);
 
 function demoStorage() {
@@ -151,8 +158,8 @@ const views = {
       ${tankCard()}
       <section class="card stack"><h2>Aufgaben</h2>
         ${all.length ? `<ul class="log plain">${all.map(taskRow).join('')}</ul>` : '<p class="muted">Zum Beispiel Wasserwechsel alle 14 Tage oder Osmosefilter alle 6 Monate.</p>'}
-        <p class="muted small">Fällige Aufgaben stehen unter „Heute“. Mitteilungen am Sperrbildschirm verschickt die App nicht.</p>
-        <div><button class="btn soft" data-act="task">Aufgabe anlegen</button></div></section>
+        ${remindNote()}
+        <div class="btns"><button class="btn soft" data-act="task">Aufgabe anlegen</button><button class="btn soft" data-act="remind">Mitteilungen</button></div></section>
       <section class="card stack"><h2>Tiere</h2>
         ${Object.entries(GROUPS).map(([g, name]) => {
     const live = animals.filter((e) => e.data.group === g && !e.data.gone);
@@ -252,6 +259,69 @@ function taskRow(e) {
   const when = e.left < 0 ? `seit ${-e.left} ${e.left === -1 ? 'Tag' : 'Tagen'} fällig` : e.left === 0 ? 'heute fällig' : e.left === 1 ? 'morgen' : `in ${e.left} Tagen`;
   return `<li class="task"><button data-act="task" data-id="${esc(e.id)}"><span>${esc(e.data.text)}
     <span class="small ${e.left <= 0 ? 'off' : 'muted'}">${when}</span></span></button><button class="btn soft" data-act="done" data-id="${esc(e.id)}" aria-label="${esc(e.data.text)} erledigt">Erledigt</button></li>`;
+}
+// --- Mitteilungen ---
+const remindOn = () => Push.isOn() && !Push.isBlocked() && !!store.sync?.url;
+function remindNote() {
+  const st = syncState();
+  if (!remindOn()) return '<p class="muted small">Fällige Aufgaben stehen unter „Heute“. Auf Wunsch bekommst du dazu eine Mitteilung, auch wenn die App geschlossen ist.</p>';
+  if (st.canRemind === false) return '<div class="note warn"><b>Für dieses Aquarium kommen noch keine Mitteilungen.</b> Das Skript im Sheet ist eine ältere Fassung.</div>';
+  if (st.remindError) return `<div class="note warn"><b>Mitteilungen sind gestört.</b> ${esc(st.remindError)}</div>`;
+  return `<p class="muted small">Mitteilungen auf diesem Gerät: täglich ab ${Push.hour()} Uhr, solange etwas fällig ist.</p>`;
+}
+function openRemind() {
+  const title = 'Mitteilungen';
+  if (demo) { openSheet(title, '<p>In der Demo gibt es keine Mitteilungen.</p>'); return; }
+  if (Push.support() === 'install') {
+    openSheet(title, '<p>Am iPhone und iPad gibt es Mitteilungen nur, wenn AquaCalc auf dem Home-Bildschirm liegt.</p><ol class="steps"><li>In Safari auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>.</li><li>AquaCalc von dort öffnen und hier weitermachen.</li></ol>');
+    return;
+  }
+  if (Push.support() === 'none') { openSheet(title, '<p>Dieser Browser kann keine Mitteilungen empfangen.</p>'); return; }
+  if (!store.sync?.url) {
+    openSheet(title, '<p>Die Mitteilungen verschickt das Skript in deinem Google Sheet, denn die geschlossene App kann das nicht selbst. Richte dafür zuerst den Abgleich ein.</p><button type="button" class="btn" data-act="connect">Abgleich einrichten</button>');
+    return;
+  }
+  if (syncState().canRemind === false) { openRenew(); return; }
+  if (Push.isBlocked()) {
+    openSheet(title, '<p>Mitteilungen sind für AquaCalc nicht erlaubt. Am iPhone änderst du das unter <b>Einstellungen → Mitteilungen → AquaCalc</b>, am Computer in den Einstellungen des Browsers.</p>');
+    return;
+  }
+  const on = Push.isOn();
+  openSheet(title, `<p>Ist etwas fällig, meldet sich AquaCalc auf diesem Gerät einmal am Tag, bis du die Aufgabe erledigt hast. Das gilt für alle Aquarien mit Abgleich.</p>
+    <label class="field"><span>Ab wann am Tag</span><select name="hour">${Array.from({ length: 17 }, (_, i) => i + 6).map((h) => `<option value="${h}"${h === Push.hour() ? ' selected' : ''}>${h} Uhr</option>`).join('')}</select></label>
+    <p class="muted small">Google prüft stündlich, die Mitteilung kommt also innerhalb der Stunde danach.</p>
+    <button class="btn">${on ? 'Speichern und testen' : 'Einschalten'}</button>${on ? '<button type="button" class="btn danger" data-act="remindoff">Ausschalten</button>' : ''}`, (f) => {
+    const s = store;
+    const btn = $('form .btn:not([type=button])', sheet);
+    btn.disabled = true;
+    (async () => {
+      try {
+        await Push.enable(Number(f.elements.hour.value));
+        await Sync.call(s.sync, { action: 'remind', remind: Push.payload(tankOf(s).id), test: true });
+        syncStates.set(s, { ...syncState(s), canRemind: true, remindError: '' });
+        tanks.list.forEach((t) => queueSync(100, t.store)); // meldet das Gerät auch bei den anderen Sheets an
+        if (sheet.contains(f)) sheet.close();
+        toast('Eingeschaltet, eine Testmitteilung ist unterwegs.');
+      } catch (err) {
+        if (err.code === 'action') syncStates.set(s, { ...syncState(s), canRemind: false });
+        if (sheet.contains(f)) { $('.error', f).textContent = err.message; btn.disabled = false; } else toast(err.message);
+      }
+      render();
+    })();
+    return 'Wird eingeschaltet …';
+  });
+}
+async function remindOff() {
+  sheet.close();
+  await Push.disable();
+  tanks.list.forEach((t) => queueSync(100, t.store));
+  render();
+  toast('Mitteilungen sind aus.');
+}
+/** Vor dem Trennen oder Löschen: Das Sheet soll dieses Gerät nicht weiter erinnern. */
+function forgetRemind(s) {
+  const remind = Push.offPayload();
+  if (s.sync?.url && remind && !demo) Sync.call(s.sync, { action: 'remind', remind }).catch(() => {});
 }
 // --- ICP-Analysen ---
 const reports = (list) => list.filter((e) => e.type === 'i').sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -398,6 +468,7 @@ function askDeleteTank(id) {
   openSheet(`${esc(tankName(t.store))} löschen?`, `<p>Alle Einträge, Fotos und Einstellungen dieses Aquariums werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.${t.store.sync?.url ? ' Google Sheet und Google Drive bleiben unverändert.' : ''}</p>
     <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => {
     const name = tankName(t.store);
+    forgetRemind(t.store);
     try { tanks.remove(id); } catch { return 'Löschen fehlgeschlagen.'; }
     showTank();
     toast(`${name} ist gelöscht`);
@@ -561,7 +632,7 @@ function photoSyncNote() {
     return `<div class="note"><b>Fotos werden noch nicht abgeglichen.</b> Das Skript in deinem Sheet ist eine ältere Fassung.</div>
       <div><button class="btn soft" data-act="renew">Skript erneuern</button></div>`;
   }
-  return `<p class="muted small" id="photosync" role="status">${photoSyncText(st)}</p>
+  return `${st.canRemind === false ? '<div class="note"><b>Neue Fassung des Skripts.</b> Sie kann an fällige Aufgaben erinnern.</div><div><button class="btn soft" data-act="renew">Skript erneuern</button></div>' : ''}<p class="muted small" id="photosync" role="status">${photoSyncText(st)}</p>
     ${st.photoError ? `<div class="note warn"><b>Fotos nicht vollständig abgeglichen.</b> ${esc(st.photoError)}</div>` : ''}`;
 }
 const photoSyncText = (st) => (st.photosLeft ? `Fotos werden übertragen, noch ${st.photosLeft}. Lass die App so lange offen.` : 'Fotos liegen in deinem Google Drive.');
@@ -581,13 +652,15 @@ async function runSync(s = store) {
   syncStates.set(s, { ...syncState(s), busy: true });
   renderSync();
   try {
-    const res = await Sync.call(conf, { action: 'sync', ...s.payload(), photos: photos.payload(tankOf(s)?.id) });
+    const res = await Sync.call(conf, { action: 'sync', ...s.payload(), photos: photos.payload(tankOf(s)?.id), remind: Push.payload(tankOf(s)?.id) });
     // Inzwischen getrennt oder gelöscht: nichts mehr schreiben
     if (linked(s, conf)) {
       s.merge(res, 'sync');
       transferPhotos(s, conf, res.photos);
     }
-    syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos) });
+    syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos),
+      canRemind: res.version >= 2, remindError: res.remind?.ok === false ? Sync.ERRORS[res.remind.error] ?? 'Fehler im Skript.' : '' });
+    if (s === store && view === 'tank' && Push.isOn()) render();
   } catch (err) {
     syncStates.set(s, { ...syncState(s), busy: false, error: err.message });
   }
@@ -1143,17 +1216,17 @@ function openConnect() {
     return 'Verbindung wird geprüft …';
   });
 }
-const DRIVE_NOTE = `<div class="note"><b>Zugriff auf Google Drive.</b> Google fragt nach Zugriff auf dein ganzes Drive, kleiner lässt er sich hier nicht einstellen. Das Skript legt nur einen Ordner für deine Fotos an und nutzt nur Dateien, die es selbst erstellt hat. Warnt Google vor einer nicht überprüften App: Das ist dein eigenes Skript. Über <b>Erweitert</b> geht es weiter.</div>`;
+const DRIVE_NOTE = `<div class="note"><b>Zugriff auf Google Drive.</b> Google fragt nach Zugriff auf dein ganzes Drive, kleiner lässt er sich hier nicht einstellen. Das Skript legt nur einen Ordner für deine Fotos an und nutzt nur Dateien, die es selbst erstellt hat. Warnt Google vor einer nicht überprüften App: Das ist dein eigenes Skript. Über <b>Erweitert</b> geht es weiter. Für die Mitteilungen fragt Google außerdem, ob das Skript andere Dienste ansprechen und ohne dich laufen darf.</div>`;
 function openRenew() {
-  openSheet('Skript erneuern', `<p>Danach gleichen sich auch die Fotos ab. Deine Daten und die Adresse bleiben, andere Geräte musst du nicht neu verbinden.</p>
+  openSheet('Skript erneuern', `<p>Danach gleichen sich Fotos ab, und fällige Aufgaben können eine Mitteilung auslösen. Deine Daten und die Adresse bleiben, andere Geräte musst du nicht neu verbinden.</p>
     <ol class="steps">
       <li>Dein Sheet am Computer öffnen, dann <b>Erweiterungen → Apps Script</b>.</li>
       <li>Den ganzen Code durch dieses Skript ersetzen und speichern.<br>
         <button type="button" class="btn soft" data-act="copyscript" style="margin-top:8px">Skript kopieren</button></li>
-      <li>Oben die Funktion <b>fotosErlauben</b> wählen, auf <b>Ausführen</b> tippen und den Zugriff bestätigen.</li>
+      <li>Oben die Funktion <b>einrichten</b> wählen, auf <b>Ausführen</b> tippen und den Zugriff bestätigen.</li>
       <li><b>Bereitstellen → Bereitstellungen verwalten</b>, dort auf den Stift tippen, bei Version <b>Neue Version</b> wählen und bereitstellen.</li></ol>
     ${DRIVE_NOTE}<button class="btn">Fertig, jetzt abgleichen</button>`, () => {
-    runSync().then(() => { render(); toast(syncState().error || (syncState().oldScript ? 'Es antwortet noch das alte Skript. Prüfe den letzten Schritt.' : 'Das neue Skript läuft.')); });
+    runSync().then(() => { render(); toast(syncState().error || (syncState().canRemind === false ? 'Es antwortet noch das alte Skript. Prüfe den letzten Schritt.' : 'Das neue Skript läuft.')); });
     return '';
   });
 }
@@ -1356,14 +1429,16 @@ const actions = {
   tankdelete: (d) => askDeleteTank(d.id),
   connect: openConnect,
   renew: openRenew,
+  remind: openRemind,
+  remindoff: remindOff,
   copyscript: () => copy(syncScript(store.sync.key), 'Skript kopiert'),
   pair: () => copy(Sync.pairingCode(store.sync), 'Kopplungscode kopiert. Am anderen Gerät unter Setup → Einrichten einfügen.'),
-  disconnect: () => openSheet('Verbindung trennen?', '<p>Die Daten bleiben auf diesem Gerät, im Sheet und in deinem Google Drive erhalten.</p><button class="btn">Trennen</button>', () => { store.setSync(null); syncStates.delete(store); }),
+  disconnect: () => openSheet('Verbindung trennen?', '<p>Die Daten bleiben auf diesem Gerät, im Sheet und in deinem Google Drive erhalten.</p><button class="btn">Trennen</button>', () => { forgetRemind(store); store.setSync(null); syncStates.delete(store); }),
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
   reset: () => openSheet('Alles löschen?', `<p>${tanks.list.length > 1 ? `Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen` : 'Einträge, Fotos, Einstellungen und Verbindung'} werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${tanks.list.some((t) => t.store.sync?.url) ? ' Google Sheets und Google Drive bleiben unverändert.' : ''}</p>
-    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { tanks.clear(); showTank(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { tanks.list.forEach((t) => forgetRemind(t.store)); Push.disable(); tanks.clear(); showTank(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
   showReadings();
@@ -1498,5 +1573,11 @@ if (tanks.list.some((t) => t.store.broken)) toast('Die gespeicherten Daten waren
 if (!demo) {
   navigator.storage?.persist?.();
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  queueSync(100);
+  navigator.serviceWorker?.addEventListener('message', (ev) => {
+    if (!ev.data?.open || sheet.open) return; // offene Eingaben nicht verwerfen
+    const id = wanted(ev.data.open);
+    if (id && id !== tanks.active) { tanks.open(id); showTank(); }
+    go('today');
+  });
+  Push.refresh().finally(() => queueSync(100));
 }
