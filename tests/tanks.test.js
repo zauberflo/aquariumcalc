@@ -78,3 +78,12 @@ test('Sicherung ohne Kennung: einziges Aquarium direkt, sonst Rückfrage; fremde
   assert.equal(readBackup({ app: 'fremd', entries: [] }), null);
   assert.equal(readBackup({ app: 'aquacalc', tanks: [{}] }), null);
 });
+
+test('Übernahme aus AquaCalculator gleicht mit dem gewählten Aquarium ab', () => {
+  const t = createTanks({ storage: old() });
+  const id = t.create({ name: 'Nano' });
+  const [part] = readBackup({ app: 'aquacalc-import', version: 1, entries: [{ ...kh(8), id: 'm:kh:2026-12-02', date: '2026-12-02' }] });
+  assert.equal(t.plan([part])[0].target, 'ask');
+  assert.deepEqual(t.restore(part, 'main'), { id: 'main', changed: 0, skipped: 1, waiting: false });
+  assert.equal(t.restore(part, id).waiting, true);
+});

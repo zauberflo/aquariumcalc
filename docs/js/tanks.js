@@ -1,5 +1,6 @@
 // Mehrere Aquarien: Jedes hat einen eigenen Speicherstand mit eigenen Einstellungen, Einträgen und
 // eigenem Abgleich. Das erste liegt unverändert unter aquacalc.v1, weitere unter aquacalc.v1.<Kennung>.
+import { withoutOverlap } from './legacy.js';
 import { createStore } from './store.js';
 
 const BASE = 'aquacalc.v1';
@@ -18,10 +19,11 @@ export function memoryStorage() {
 
 /** Liest eine Sicherung: Fassung 1 enthält ein Aquarium, Fassung 2 mehrere. Null, wenn unbrauchbar. */
 export function readBackup(d) {
-  if (d?.app !== 'aquacalc') return null;
+  const transfer = d?.app === 'aquacalc-import'; // aus AquaCalculator, siehe withoutOverlap
+  if (d?.app !== 'aquacalc' && !transfer) return null;
   const parts = Array.isArray(d.tanks) ? d.tanks : [d];
   if (!parts.length || !parts.every((p) => Array.isArray(p?.entries))) return null;
-  return parts.map(({ uid, settings, entries, photos }) => ({ uid: UID.test(uid) ? uid : '', settings, entries, photos: Array.isArray(photos) ? photos : [] }));
+  return parts.map(({ uid, settings, entries, photos }) => ({ transfer, uid: UID.test(uid) ? uid : '', settings: transfer ? undefined : settings, entries, photos: Array.isArray(photos) ? photos : [] }));
 }
 
 export function createTanks({ storage = globalThis.localStorage } = {}) {
@@ -98,19 +100,21 @@ export function createTanks({ storage = globalThis.localStorage } = {}) {
         return { part, target };
       });
     },
-    /** Liest einen Teil ein. Liefert Kennung und Zahl geänderter Einträge. */
+    /** Liest einen Teil ein. Liefert Kennung und Zahl geänderter Einträge. Bei Übernahmen zählt skipped
+        ausgelassene KH- und Calciumwerte; waiting heißt, es gibt noch keine eigenen zum Abgleichen. */
     restore(part, target) {
       let id = target;
       if (id === 'new') id = api.create({}, index.list.some((t) => t.uid === part.uid) ? '' : part.uid);
       const store = storeOf(id);
       const blank = target === 'new' || isBlank(store);
-      const changed = store.merge(part);
+      const own = part.transfer ? withoutOverlap(store.entries, part.entries) : null;
+      const changed = store.merge(own ? { entries: own.entries } : part);
       if (blank) {
         // Leeres Aquarium: Einstellungen der Sicherung gelten, und die Herkunft wird gemerkt
         if (part.settings) store.saveSettings(part.settings);
         if (part.uid && !index.list.some((t) => t.uid === part.uid)) save({ ...index, list: index.list.map((t) => (t.id === id ? { ...t, uid: part.uid } : t)) });
       }
-      return { id, changed };
+      return { id, changed, skipped: own?.skipped ?? 0, waiting: !!own?.waiting.length };
     },
   };
   return api;
