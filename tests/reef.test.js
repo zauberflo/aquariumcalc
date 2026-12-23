@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../docs/js/reef.js';
 import * as C from '../docs/js/calc.js';
+import * as I from '../docs/js/icp.js';
 import { cleanEntry, cleanSettings, DEFAULTS } from '../docs/js/store.js';
 import { call } from '../docs/js/sync.js';
 
@@ -89,4 +90,26 @@ test('Texte überstehen die festen Spalten des Google-Skripts', async () => {
     .map(({ id, type, param, date, value, updatedAt }) => ({ id, type, param, date, value, updatedAt, deleted: false })) }) });
   const res = await call({ url: 'x', key: 'k' }, { action: 'sync', entries: [e] }, columns);
   assert.deepEqual(cleanEntry(res.entries[0]), e);
+});
+
+test('Messgeräte: Anzeige umrechnen, dann Referenzkorrektur', () => {
+  const s = { ...DEFAULTS, meters: { po4: 'hi736', no2: 'hi764', kh: 'hi755', sal: 'sg' } };
+  assert.equal(R.reading('po4', '18', s).stored, 0.0552);
+  assert.equal(R.reading('po4', '0', s).stored, 0);
+  assert.equal(R.reading('no2', '10', s).stored, 0.0329);
+  assert.equal(R.reading('kh', '134', s).stored, 7.51);
+  assert.ok(Math.abs(R.reading('sal', '1,0264', s).stored - 35) < 0.1);
+  // Versehentlich mg/l statt ppb oder umgekehrt
+  assert.ok(Number.isNaN(R.reading('po4', '250', s).stored));
+  assert.ok(Number.isNaN(R.reading('sal', '35', s).stored));
+  assert.equal(R.reading('po4', '0,055', DEFAULTS).stored, 0.055);
+  assert.equal(R.reading('po4', '20', { ...s, refs: { po4: [0.05, 0.1] } }).stored, 0.1226);
+  assert.deepEqual(cleanSettings({ meters: { po4: 'hi736', ca: 'x', no3: 'falsch' } }).meters, { po4: 'hi736' });
+});
+
+test('Werte: Jeder steht in genau einer Gruppe', () => {
+  const flat = (g) => g.flatMap(([, keys]) => keys).toSorted();
+  assert.deepEqual(flat(R.EXTRA_GROUPS), R.EXTRA_KEYS.toSorted());
+  assert.deepEqual(flat(I.GROUPS), I.KEYS.toSorted());
+  for (const k of R.EXTRA_KEYS) if (I.ELEMENTS[k] && k !== 'si') assert.equal(I.ELEMENTS[k].unit, R.EXTRA[k].unit, k);
 });

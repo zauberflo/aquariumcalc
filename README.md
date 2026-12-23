@@ -13,7 +13,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | Datei | Aufgabe |
 |---|---|
 | `docs/js/calc.js` | Rechenlogik, reine Funktionen |
-| `docs/js/reef.js` | Weitere Wasserwerte, Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
+| `docs/js/reef.js` | Weitere Wasserwerte, Messgeräte (z. B. Hanna HI736), Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
 | `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |

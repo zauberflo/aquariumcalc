@@ -2,7 +2,7 @@
 // Zusammenführen (Sync, Import) gewinnt die neuere Fassung. Gelöschtes bleibt als
 // Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
 import { isIsoDate } from './calc.js';
-import { EXTRA_KEYS, REF_KEYS } from './reef.js';
+import { EXTRA_KEYS, METERS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
 
 const KEY = 'aquacalc.v1';
@@ -16,6 +16,7 @@ export const DEFAULTS = {
   active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
   // Gehalt der Salzmischung bei 35 PSU (0 = unbekannt); refs = {param: [eigener Messwert, Sollwert der Referenzlösung]}
   saltKh: 0, saltCa: 0, saltMg: 0, refs: {},
+  meters: {}, // Messgerät je Wert, wenn es in einer anderen Einheit anzeigt, z. B. {po4: 'hi736'}
 };
 
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
@@ -60,6 +61,7 @@ export function cleanSettings(s) {
     const r = s.ranges?.[k];
     if (Array.isArray(r) && num(r[0]) && num(r[1]) && r[0] < r[1]) out.ranges[k] = [r[0], r[1]];
   }
+  out.meters = Object.fromEntries(Object.keys(METERS).filter((k) => METERS[k].some((m) => m.id === s.meters?.[k])).map((k) => [k, s.meters[k]]));
   out.refs = {};
   for (const k of REF_KEYS) {
     const r = s.refs?.[k];
