@@ -14,8 +14,9 @@ import { createPhotos, shrink } from './photos.js';
 import { createViewer, growthPair, span } from './viewer.js';
 import { takenOn } from './exif.js';
 import { createAccountUi, privacyPage } from './account-ui.js';
+import * as D from './dosing.js';
 
-const { PARAMS } = C;
+const { PARAMS, DOSED } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $('#main');
 const sheet = $('#sheet');
@@ -60,16 +61,20 @@ let range = 90;
 let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
 let icpAll = false;
-const brand = (p) => (p === 'kh' ? store.settings.khBrand : store.settings.caBrand);
+const brand = (p, s = store.settings) => (p === 'mg' ? s.mgBrand || t`Mg-Lösung` : s.system === 'single' || p === 'kh' ? s.khBrand : s.caBrand);
+/** Lösungen mit eigener Pumpendosis; Magnesium zählt erst, wenn dafür ein Bedarf eingetragen ist. */
+const solutions = (s = store.settings) => (s.mgFactor > 0 ? ['kh', 'ca', 'mg'] : ['kh', 'ca']);
+const PARAM_NAMES = { kh: t`Karbonathärte`, ca: t`Calcium`, mg: t`Magnesium` };
+const fine = (p, n) => fmt(n, p === 'kh' ? 2 : p === 'ca' ? 1 : 0); // Änderungen, feiner als Messwerte
 
 function demoStorage() {
   const m = memoryStorage();
   const day = C.today();
   const m2 = (p, back, value) => { const date = C.addDays(day, -back); return { id: `m:${p}:${date}`, type: 'm', param: p, date, value, updatedAt: 1 }; };
   m.setItem('aquacalc.v1', JSON.stringify(demoData()));
-  m.setItem('aquacalc.v1.de000002', JSON.stringify({ settings: cleanSettings({ name: 'Nano', volume: 60, updatedAt: 1 }), entries: [
-    { id: 'd:both:1', type: 'd', param: 'both', date: C.addDays(day, -20), value: 1.5, updatedAt: 1 },
-    m2('kh', 9, 7.9), m2('kh', 2, 7.4), m2('ca', 9, 430), m2('ca', 2, 424), m2('temp', 2, 25.6),
+  m.setItem('aquacalc.v1.de000002', JSON.stringify({ settings: cleanSettings({ name: 'Nano', volume: 60, updatedAt: 1, system: 'separate', khBrand: 'Balling Light KH', caBrand: 'Balling Light Ca', mgBrand: 'Balling Light Mg', khFactor: 20, caFactor: 9.1, mgFactor: 20 }), entries: [
+    ...[['kh', 1.5], ['ca', 0.5], ['mg', 0.5]].map(([param, value]) => ({ id: `d:${param}:1`, type: 'd', param, date: C.addDays(day, -20), value, updatedAt: 1 })),
+    m2('kh', 9, 7.9), m2('kh', 2, 7.4), m2('ca', 9, 430), m2('ca', 2, 424), m2('mg', 16, 1330), m2('mg', 2, 1290), m2('temp', 2, 25.6),
     { id: 'r:demo', type: 'r', param: 'doc', date: day, value: 7, data: { text: t`Scheiben putzen` }, updatedAt: 1 }] }));
   return m;
 }
@@ -104,18 +109,19 @@ const views = {
     const day = C.today();
     if (!list.length) return welcome();
     const due = R.tasks(list, day).filter((e) => e.left <= 0);
-    const extras = extraCard(list, s);
+    const mg = s.mgFactor > 0 && s.system !== 'none' && (s.system === 'separate' || C.doseOn(list, 'mg', day) !== null);
+    const extras = extraCard(list, mg ? { ...s, active: s.active.filter((p) => p !== 'mg') } : s);
     if (!list.some((e) => PARAMS[e.param] || e.param === 'both')) return `${taskCard(due)}${welcome()}${extras}`;
     const rec = C.recommend(list, s, day);
     const warnings = C.setupWarnings(s);
     return `
       ${warnings.length ? `<div class="note warn wide"><b>${t`Setup prüfen.`}</b> ${warnings.map(esc).join(' ')}</div>` : ''}
       ${taskCard(due)}
-      ${rec ? hero(rec) : heroEmpty(list, day)}
-      ${['kh', 'ca'].map((p) => paramCard(p, list, s, day)).join('')}
+      ${mainHero(list, s, day, rec)}
+      ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramCard(p, list, s, day)).join('')}
       ${extras}
       ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
-      ${balanceCard(C.balance(list, day))}`;
+      ${s.system === 'duo' ? balanceCard(C.balance(list, day, s.since)) : s.system === 'separate' ? amountsCard(C.amounts(list, solutions(s), day, s.since)) : ''}`;
   },
 
   history() {
@@ -180,20 +186,21 @@ const views = {
         <h2>${t`Aquarium`}</h2>
         ${field(t`Name`, 'name', s.name, '', 'text').replace('maxlength="60"', `maxlength="40" placeholder="${NAMELESS}"`)}
         ${field(t`Volumen`, 'volume', input(s.volume), t`Liter netto`)}
-        <div class="pair">${field(t`Wunsch-KH`, 'khTarget', input(s.khTarget), 'dKH')}${field(t`Wunsch-Calcium`, 'caTarget', input(s.caTarget), 'mg/l')}</div>
-        <label class="field"><span>${t`Gemeinsame Dosis richtet sich nach`}</span><select name="strategy">
-          ${[['mean', t`Mittelwert aus KH und Ca`], ['kh', t`KH-Verbrauch`], ['ca', t`Ca-Verbrauch`]]
-    .map(([v, l]) => `<option value="${v}"${s.strategy === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <div class="pair">${field(t`Wunsch-KH`, 'khTarget', input(s.khTarget), 'dKH')}${field(t`Wunsch-Calcium`, 'caTarget', input(s.caTarget), 'mg/l')}${s.mgFactor > 0 ? field(t`Wunsch-Magnesium`, 'mgTarget', input(s.mgTarget), 'mg/l') : ''}</div>
         <p class="error" role="alert"></p>
       </form>
       <form class="card stack" data-settings>
-        <h2>${t`Lösungen`}</h2>
-        ${field(t`KH-Lösung`, 'khBrand', s.khBrand, '', 'text')}
-        ${field(t`Bedarf für +1 dKH`, 'khFactor', input(s.khFactor), t`ml je 100 Liter`)}
-        ${field(t`Ca-Lösung`, 'caBrand', s.caBrand, '', 'text')}
-        ${field(t`Bedarf für +10 mg/l Calcium`, 'caFactor', input(s.caFactor), t`ml je 100 Liter`)}
-        ${field(t`Mg-Lösung für +10 mg/l, falls vorhanden`, 'mgFactor', s.mgFactor ? input(s.mgFactor) : '', t`ml je 100 Liter`)}
-        ${field(t`Meersalz`, 'saltPer', input(s.saltPer), t`g je Liter für 35 PSU, laut Packung`)}
+        <h2>${t`Dosierung`}</h2>
+        <p>${D.SYSTEM_NAMES[s.system]}${s.base ? ` ${t`und zusätzlich ${D.BASE_NAMES[s.base]}`}` : ''}</p>
+        <div class="btns"><button type="button" class="btn soft" data-act="system">${t`Dosiersystem wählen`}</button>${s.base === 'reactor' ? reactorBtn : ''}</div>
+        ${['duo', 'single'].includes(s.system) ? `<label class="field"><span>${t`Gemeinsame Dosis richtet sich nach`}</span><select name="strategy">
+          ${options([['mean', t`Mittelwert aus KH und Ca`], ['kh', t`KH-Verbrauch`], ['ca', t`Ca-Verbrauch`]], s.strategy)}</select></label>` : ''}
+        ${solutionFields(s)}
+        <p class="error" role="alert"></p>
+      </form>
+      <form class="card stack" data-settings>
+        <h2>${t`Meersalz`}</h2>
+        ${field(t`Bedarf`, 'saltPer', input(s.saltPer), t`g je Liter für 35 PSU, laut Packung`)}
         <p class="small"><b>${t`Gehalt des Meersalzes bei 35 PSU`}</b> <span class="muted">${t`laut Hersteller, falls bekannt`}</span></p>
         <div class="pair">${field('KH', 'saltKh', s.saltKh ? input(s.saltKh) : '', 'dKH')}${field(t`Calcium`, 'saltCa', s.saltCa ? input(s.saltCa) : '', 'mg/l')}${field(t`Magnesium`, 'saltMg', s.saltMg ? input(s.saltMg) : '', 'mg/l')}</div>
         <p class="error" role="alert"></p>
@@ -484,23 +491,72 @@ function welcome() {
   }
   return `<section class="card stack wide"><h2>${t`Los geht’s mit ${esc(tankName())}`}</h2>
     <p>${t`Aus zwei Messungen von KH und Calcium berechnet die App, wie viel dein Becken verbraucht und wie viel du täglich dosieren solltest.`}</p>
-    <div class="btns"><button class="btn" data-act="add" data-type="d">${t`Pumpendosis eintragen`}</button>
+    <div class="btns">${s.system === 'none' ? `<button class="btn" data-act="add">${t`Messung eintragen`}</button>` : `<button class="btn" data-act="add" data-type="d">${t`Pumpendosis eintragen`}</button>`}
     <button class="btn soft" data-act="takeover">${t`Vorhandene Daten einlesen`}</button></div>
-    <p class="small">${t`Eingestellt sind ${fmt(s.volume)} Liter und die Lösungen ${esc(s.khBrand)} und ${esc(s.caBrand)}. Nutzt du andere, passe Namen und Bedarf im Setup an, sonst stimmt die Dosis nicht.`}</p>
-    <div><button class="btn soft" data-view="more">${t`Setup öffnen`}</button></div></section>`;
+    <p class="small">${t`Eingestellt sind ${fmt(s.volume)} Liter und das Dosiersystem „${esc(systemLabel(s))}“. Nutzt du ein anderes, wähle es zuerst aus, sonst stimmt die Dosis nicht.`}</p>
+    <div><button class="btn soft" data-act="system">${t`Dosiersystem wählen`}</button></div></section>`;
 }
 
 function heroEmpty(list, day) {
-  if (C.doseOn(list, 'kh', day) === null) {
+  if (store.settings.system !== 'none' && ['kh', 'ca'].every((p) => C.doseOn(list, p, day) === null)) {
     return `<section class="hero wide"><h2>${t`Pumpendosis fehlt`}</h2><p>${t`Ohne die laufende Tagesdosis lässt sich kein Verbrauch berechnen.`}</p>
       <button class="btn" data-act="add" data-type="d">${t`Pumpendosis eintragen`}</button></section>`;
   }
   return `<section class="hero wide"><h2>${t`Noch keine Empfehlung`}</h2>
-    <p>${t`Dafür braucht es zwei Messungen von KH oder Calcium an verschiedenen Tagen, am besten mit mindestens 3 Tagen Abstand.`}</p>
+    <p>${t`Dafür braucht es zwei Messungen von KH oder Calcium an verschiedenen Tagen, am besten mit mindestens 3 Tagen Abstand.`}${changedNote(list)}</p>
     <button class="btn" data-act="add">${t`Messung eintragen`}</button></section>`;
 }
 
+/** Nach einem Wechsel zählen frühere Messungen nicht mehr. */
+function changedNote(list) {
+  const from = C.since(list, store.settings);
+  return from ? ` ${t`Seit der Umstellung am ${dateLong(from)} zählen nur neue Messungen.`}` : '';
+}
+const baseNote = (s) => (s.base ? `<p class="small">${t`${D.BASE_NAMES[s.base]} läuft mit. Die Dosis ist das, was daneben noch fehlt.`}</p>` : '');
+const systemLabel = (s) => (s.system === 'none' ? D.BASE_NAMES[s.base || 'reactor'] : s.system === 'single' ? s.khBrand : `${s.khBrand} + ${s.caBrand}`);
+const reactorBtn = `<button type="button" class="btn soft" data-act="reactor">${t`Kalkreaktor einstellen`}</button>`;
+
+function mainHero(list, s, day, rec) {
+  if (rec) return hero(rec);
+  if (s.system === 'separate') {
+    const plans = solutions(s).map((p) => C.plan(list, p, s, day)).filter(Boolean);
+    if (plans.length) return planHero(plans, s);
+  }
+  if (s.system === 'none') {
+    const use = ['kh', 'ca'].map((p) => [p, C.consumption(list, p, s)]).filter(([, c]) => c);
+    if (use.length) return baseHero(use, s);
+  }
+  return heroEmpty(list, day);
+}
+
+/** Jede Lösung mit eigener Menge. */
+function planHero(plans, s) {
+  const next = plans.filter((x) => x.changed);
+  return `<section class="hero wide">
+    <h2>${next.length ? t`Empfohlene Tagesdosis` : t`Tagesdosis passt`}</h2>
+    <ul class="plan">${plans.map((x) => `<li><span>${esc(brand(x.param, s))}<small>${x.changed ? t`aktuell ${fmt(x.current)} ml` : t`bleibt gleich`}${x.changed && x.withinNoise ? `, ${t`Unterschied im Messfehler`}` : ''}</small></span>
+      <b>${fmt(x.dose, 1, 1)} <small>ml</small></b></li>`).join('')}</ul>
+    ${baseNote(s)}
+    ${next.length ? `<button class="btn" data-act="activateplan" data-doses="${next.map((x) => `${x.param}:${x.dose}`).join()}">${t`Ab heute so dosieren`}</button>` : ''}
+  </section>`;
+}
+
+/** Ohne Pumpe: Reicht, was Kalkreaktor oder Kalkwasser liefert? */
+function baseHero(use, s) {
+  const [p, c] = use[0]; // KH, sonst Calcium
+  const state = Math.abs(c.drift) <= c.tol ? 0 : Math.sign(c.drift);
+  const name = s.base ? D.BASE_NAMES[s.base] : t`Versorgung`;
+  return `<section class="hero wide">
+    <h2>${state === 0 ? t`${name}: passt` : state < 0 ? t`${name}: liefert zu wenig` : t`${name}: liefert zu viel`}</h2>
+    <p class="big">${signed(c.drift, p === 'kh' ? 2 : 1)} <small>${t`${DOSED[p].unit} pro Tag`}</small></p>
+    <p>${state === 0 ? t`Die Änderung von ${DOSED[p].name} liegt innerhalb der Messgenauigkeit.` : t`So ändert sich ${DOSED[p].name} ohne weitere Zugaben.`}</p>
+    ${use.length > 1 ? `<ul>${use.slice(1).map(([q, x]) => `<li><span>${DOSED[q].name}</span><b>${t`${signed(x.drift, 1)} ${DOSED[q].unit} pro Tag`}</b></li>`).join('')}</ul>` : ''}
+    ${s.base === 'reactor' ? `<button class="btn" data-act="reactor">${t`Kalkreaktor einstellen`}</button>` : ''}
+  </section>`;
+}
+
 function hero(r) {
+  const s = store.settings;
   const cur = r.current.kh === r.current.ca ? `${fmt(r.current.kh)} ml` : `KH ${fmt(r.current.kh)} ml, Ca ${fmt(r.current.ca)} ml`;
   const drift = r.have.map((p) => {
     const d = r.drift[p];
@@ -509,20 +565,22 @@ function hero(r) {
   }).join('');
   return `<section class="hero wide">
     <h2>${r.changed ? t`Empfohlene Tagesdosis` : t`Tagesdosis passt`}</h2>
-    <p class="big">${fmt(r.dose, 1, 1)} <small>${t`ml je Lösung`}</small></p>
+    <p class="big">${fmt(r.dose, 1, 1)} <small>${s.system === 'single' ? 'ml' : t`ml je Lösung`}</small></p>
     <p>${r.changed ? t`Aktuell ${cur} (${signed(r.delta)} ml).` : t`Pumpe läuft bereits mit dieser Dosis.`}
       ${r.changed && r.withinNoise ? ` ${t`Der Unterschied liegt innerhalb der Messgenauigkeit von ±${fmt(r.err)} ml.`}` : ''}
       ${r.have.length === 1 ? ` ${t`Beruht vorerst nur auf ${PARAMS[r.have[0]].name}.`}` : ''}</p>
     <ul>${drift}</ul>
+    ${baseNote(s)}
     ${r.changed ? `<button class="btn" data-act="activate" data-dose="${r.dose}">${t`Ab heute mit ${fmt(r.dose, 1, 1)} ml dosieren`}</button>` : ''}
   </section>`;
 }
 
 function paramCard(p, list, s, day) {
   const b = C.boost(list, p, s, day);
-  const { name, unit, range: [lo, hi] } = PARAMS[p];
+  const { name, unit, range: [lo, hi] } = DOSED[p];
+  const single = s.system === 'single' && p !== 'mg';
   if (!b) {
-    return `<section class="card stack ${p}"><h2><i class="key"></i>${p === 'kh' ? t`Karbonathärte` : t`Calcium`}</h2>
+    return `<section class="card stack ${p}"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2>
       <p class="muted">${t`Noch nicht gemessen.`}</p><div><button class="btn soft" data-act="add">${t`Messung eintragen`}</button></div></section>`;
   }
   const c = C.consumption(list, p, s);
@@ -531,14 +589,16 @@ function paramCard(p, list, s, day) {
   if (b.missing <= 1e-9 || (b.ml === 0 && !b.dayLimitReached)) action = `<p class="ok">${t`Wunschwert erreicht`}</p>`;
   else if (b.dayLimitReached) {
     action = `<div class="note">${t`Für heute reicht es: höchstens +${fmt(b.maxStep)} ${unit} pro Tag. Morgen geht es weiter.`}</div>`;
+  } else if (single && p === 'ca') {
+    action = `<div class="note">${t`${esc(s.khBrand)} hebt immer auch KH. Fehlt nur Calcium, gleiche es mit einem reinen Calciumpräparat aus, siehe Rechner.`}</div>`;
   } else {
-    action = `<div class="note stack"><p>${t`<b>Einmalgabe ${fmt(b.ml)} ml</b> hebt ${name} um ${fmt(b.ml / C.mlPerUnit(p, s), p === 'kh' ? 2 : 0)} ${unit}.`}
+    action = `<div class="note stack"><p>${t`<b>Einmalgabe ${fmt(b.ml)} ml</b> hebt ${name} um ${fmt(b.ml / C.mlPerUnit(p, s), p === 'kh' ? 2 : 0)} ${unit}.`}${single ? ` ${t`Calcium steigt dabei um etwa ${fmt(b.ml / C.mlPerUnit('ca', s), 0)} mg/l.`}` : ''}
       ${b.limited ? t`Mehr als +${fmt(b.maxStep)} ${unit} pro Tag ist zu viel, der Rest verteilt sich auf insgesamt ${b.daysNeeded} Tage.` : ''}</p>
-      <p class="small muted">${t`Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.`}</p>
-      <div><button class="btn soft" data-act="book" data-param="${p}" data-ml="${b.ml}" style="background:var(--surface)">${t`${fmt(b.ml)} ml als gegeben buchen`}</button></div></div>`;
+      ${s.system === 'duo' && p !== 'mg' ? `<p class="small muted">${t`Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.`}</p>` : ''}
+      <div><button class="btn soft" data-act="book" data-param="${single ? 'both' : p}" data-ml="${b.ml}" style="background:var(--surface)">${t`${fmt(b.ml)} ml als gegeben buchen`}</button></div></div>`;
   }
   return `<section class="card stack ${p}">
-    <div class="row"><h2><i class="key"></i>${p === 'kh' ? t`Karbonathärte` : t`Calcium`}</h2><span class="muted small">${ago(b.last.date)}</span></div>
+    <div class="row"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2><span class="muted small">${ago(b.last.date)}</span></div>
     <p class="value">${val(p, b.last.value)} <small>${unit}</small></p>
     <div class="syringe" role="img" aria-label="${val(p, b.last.value)} ${unit}${t`, Wunschwert ${val(p, b.target)} ${unit}`}">
       <div class="barrel"><div class="fill" style="width:${pct(b.last.value)}%"></div></div><div class="marks"></div>
@@ -546,15 +606,18 @@ function paramCard(p, list, s, day) {
       <div class="ends"><span>${lo}</span><span style="left:${Math.min(80, Math.max(20, pct(b.target)))}%">${t`Wunsch ${val(p, b.target)}`}</span><span>${hi}</span></div></div>
     ${b.pending > 0 ? `<p class="small muted">${t`Seither ${fmt(b.pending)} ml gegeben, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>` : ''}
     ${action}
-    ${c ? consumptionBlock(p, c) : `<p class="small muted">${t`Der Verbrauch erscheint nach der zweiten Messung.`}</p>`}
+    ${c ? consumptionBlock(p, c, s) : `<p class="small muted">${s.system !== 'none' && C.doseOn(list, p, day) === null ? t`Für den Verbrauch fehlt die Pumpendosis. Trage 0 ein, wenn du nichts dosierst.` : `${t`Der Verbrauch erscheint nach der zweiten Messung.`}${changedNote(list)}`}</p>`}
   </section>`;
 }
 
-function consumptionBlock(p, c) {
-  const { unit } = PARAMS[p];
-  return `<p class="row"><span>${t`Verbrauch`}</span><span><b>${t`${fmt(c.need)} ml/Tag`}</b> <span class="muted small">±${fmt(c.err)}</span></span></p>
-    ${c.negative ? `<div class="note warn"><b>${t`Messung prüfen.`}</b> ${t`Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.`}</div>` : ''}
-    ${c.days < 3 ? `<div class="note warn"><b>${t`Kurzes Intervall.`}</b> ${t`Nur ${c.days} ${c.days === 1 ? t`Tag` : t`Tage`} zwischen den Messungen, das Ergebnis ist sehr ungenau.`}</div>` : ''}
+function consumptionBlock(p, c, s) {
+  const { unit } = DOSED[p];
+  const over = c.negative && s.base; // mit Kalkreaktor ist das kein Messfehler
+  return `<p class="row"><span>${s.base ? t`Restbedarf` : t`Verbrauch`}</span><span>${s.system === 'none' ? `<b>${t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag`}</b> <span class="muted small">±${fine(p, c.tol)}</span>`
+    : `<b>${t`${fmt(c.need)} ml/Tag`}</b> <span class="muted small">±${fmt(c.err)}</span>`}</span></p>
+    ${over && -c.total > c.err * c.days ? `<div class="note">${t`${D.BASE_NAMES[s.base]} liefert mehr, als dein Becken verbraucht. ${DOSED[p].name} steigt auch ohne Dosierung um ${fine(p, c.drift)} ${unit} pro Tag.`}</div>` : ''}
+    ${c.negative && !over ? `<div class="note warn"><b>${t`Messung prüfen.`}</b> ${t`Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.`}</div>` : ''}
+    ${c.days < 3 && p !== 'mg' ? `<div class="note warn"><b>${t`Kurzes Intervall.`}</b> ${t`Nur ${c.days} ${c.days === 1 ? t`Tag` : t`Tage`} zwischen den Messungen, das Ergebnis ist sehr ungenau.`}</div>` : ''}
     ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.date >= c.prev.date && e.date < c.last.date)
     ? `<div class="note">${t`Zwischen den Messungen gab es einen Wasserwechsel. Er ist nicht eingerechnet und kann den Verbrauch verfälschen.`}</div>` : ''}
     <details data-key="calc-${p}"><summary>${t`Rechenweg`}</summary><table class="calc">
@@ -567,7 +630,7 @@ function consumptionBlock(p, c) {
 
 function mismatchCard(m) {
   return `<section class="card stack"><h2>${t`Verbrauch KH und Ca`}</h2>${m.warn
-    ? `<div class="note warn">${t`<b>${PARAMS[m.higher].name}-Verbrauch ist höher,</b> um ${fmt(m.diff)} ml/Tag. Das ist mehr als die Messgenauigkeit (±${fmt(m.noise)}). Mit gleicher Dosis driftet ein Wert langsam weg: Messungen gegenprüfen und beobachten.`}</div>`
+    ? `<div class="note warn">${t`<b>${PARAMS[m.higher].name}-Verbrauch ist höher,</b> um ${fmt(m.diff)} ml/Tag. Das ist mehr als die Messgenauigkeit (±${fmt(m.noise)}). Mit gleicher Dosis driftet ein Wert langsam weg: Messungen gegenprüfen und beobachten.`}</div>${store.settings.system === 'duo' ? `<p class="small muted">${t`Bleibt der Unterschied, kannst du auf eigene Mengen je Lösung umstellen.`}</p><div><button class="btn soft" data-act="system" data-id="own-separate">${t`Einzeln dosieren`}</button></div>` : ''}`
     : `<p class="ok">${t`Passt zusammen, die gleiche Dosis ist stimmig.`}</p><p class="small muted">${t`Unterschied ${fmt(m.diff)} ml/Tag bei ±${fmt(m.noise)} ml Messgenauigkeit.`}</p>`}</section>`;
 }
 
@@ -581,9 +644,19 @@ function balanceCard(b) {
     : `<p class="ok">${t`KH und Ca sind im Gleichgewicht`}</p>`}</section>`;
 }
 
-const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'n' ? (e.data.kind === 'ww' ? `${t`Wasserwechsel`}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
-  : e.type === 'm' ? t`${R.info(e.param).name} gemessen` : e.type === 'x' ? t`${PARAMS[e.param].name}-Einzelgabe`
-  : `${t`Pumpendosis`}${e.param === 'both' ? '' : ` ${PARAMS[e.param].name}`}`);
+function amountsCard(b) {
+  if (!b) return '';
+  const max = Math.max(...b.list.map((x) => x.total));
+  return `<section class="card stack"><div class="row"><h2>${t`Dosierte Mengen`}</h2><span class="muted small">${t`seit ${dateLong(b.start)}`}</span></div>
+    ${b.list.map((x) => `<div class="${x.param}"><div class="row small"><span>${esc(brand(x.param))}</span><span><b>${fmt(x.total, 0)} ml</b>${x.extra ? ` <span class="muted">${t`davon ${fmt(x.extra, 0)} einzeln`}</span>` : ''}</span></div>
+      <div class="bar" style="width:${(x.total / max) * 100}%"></div></div>`).join('')}</section>`;
+}
+
+const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
+const eventName = (e) => ({ ww: t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
+const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+  : e.type === 'm' ? t`${R.info(e.param).name} gemessen` : e.type === 'x' ? t`${doseName(e.param)}-Einzelgabe`
+  : `${t`Pumpendosis`}${e.param === 'both' ? '' : ` ${DOSED[e.param].name}`}`);
 const entryValue = (e) => (e.type === 'i' ? t`${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? t`${fmt(e.value)} l` : '')
   : e.type === 'm' ? `${val(e.param, e.value)} ${R.info(e.param).unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : t`${fmt(e.value)} ml/Tag`);
 
@@ -829,13 +902,21 @@ function openAdd(type = 'm') {
   addState.type = type;
   drawAdd(C.today());
 }
-function drawAdd(date) {
+/** Welche Lösungen bei Einzelgaben zur Wahl stehen. */
+const extraChoices = (s) => [...(s.system === 'single' ? [['both', esc(s.khBrand)]] : [['kh', t`KH-Lösung`], ['ca', t`Ca-Lösung`]]), ...(s.mgFactor > 0 ? [['mg', t`Mg-Lösung`]] : [])];
+/** Felder der Pumpe: gemeinsame Dosis oder je Lösung eine, Name d:<Lösung>. */
+const pumpParams = (s) => (s.system === 'separate' ? solutions(s) : solutions(s).map((p) => (p === 'kh' ? 'both' : p)).filter((p) => p !== 'ca'));
+function drawAdd(date, suggested = {}) {
+  const s = store.settings;
+  const choices = extraChoices(s);
+  if (!choices.some(([p]) => p === addState.param)) [[addState.param]] = choices;
   const { type, param } = addState;
   const list = store.entries;
+  const converted = Object.keys(suggested).length > 0;
   const last = (p) => input(C.measurements(list, p).at(-1)?.value);
   const extra = store.settings.active;
   const rest = R.EXTRA_KEYS.filter((p) => !extra.includes(p));
-  const seg = segment('addtype', type, [['m', t`Messung`], ['x', t`Einzelgabe`], ['d', t`Pumpe`], ['n', t`Ereignis`], ['i', 'ICP']]);
+  const seg = segment('addtype', type, [['m', t`Messung`], ['x', t`Einzelgabe`], ['d', t`Pumpe`], ['n', t`Ereignis`], ['i', 'ICP']].filter(([v]) => v !== 'd' || s.system !== 'none'));
   const body = {
     m: () => `${seg}${dateField(date)}
       <div class="stack">${stepper('KH', 'kh', '', R.meterFor('kh', store.settings) ? 1 : 0.1, `${unitFor('kh')}${last('kh') ? t`, zuletzt ${last('kh')} dKH` : ''}`)}${meterPick('kh')}</div>
@@ -844,11 +925,13 @@ function drawAdd(date) {
       <details data-key="allvalues"><summary>${t`Weitere Werte (${rest.length})`}</summary>${groups(rest, (name, keys) => `<fieldset class="values"><legend>${name}</legend>${keys.map(valueRow).join('')}</fieldset>`)}
         <p class="muted small">${t`Was du regelmäßig misst, kannst du im Setup unter „Weitere Werte“ fest einblenden.`}</p></details>
       <p class="muted small">${t`Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.`}</p>${refHint()}${saveBtn}`,
-    x: () => `${seg}${dateField(date)}${segment('addparam', param, [['kh', t`KH-Lösung`], ['ca', t`Ca-Lösung`]])}
+    x: () => `${seg}${dateField(date)}${choices.length > 1 ? segment('addparam', param, choices) : ''}
       ${stepper(t`Menge`, 'ml', '', 5, 'ml')}<p class="muted small" id="effect">${t`Zählt als nach der Messung des Tages gegeben.`}</p>${saveBtn}`,
     d: () => `${seg}${dateField(date)}
-      ${stepper(t`Pumpendosis je Lösung`, 'ml', input(C.doseOn(list, 'kh', date) ?? undefined), 0.5, t`ml/Tag`)}
-      <p class="muted small">${t`Gilt ab diesem Tag für KH und Ca gemeinsam.`}</p>${saveBtn}`,
+      ${converted ? `<div class="note">${t`Vorgeschlagen ist deine bisherige Dosis, umgerechnet auf die neue Lösung.`}</div>` : ''}
+      ${pumpParams(s).map((p) => stepper(p === 'both' && s.system === 'duo' ? t`Pumpendosis je Lösung` : t`Pumpendosis ${esc(brand(p === 'both' ? 'kh' : p))}`, `d:${p}`,
+    input(suggested[p] ?? C.doseOn(list, p === 'both' ? 'kh' : p, date) ?? undefined), 0.5, t`ml/Tag`)).join('')}
+      <p class="muted small">${s.system === 'duo' ? t`Gilt ab diesem Tag für KH und Ca gemeinsam.` : t`Gilt ab diesem Tag.`} ${t`Trage 0 ein, wenn du eine Lösung nicht dosierst.`}</p>${saveBtn}`,
     n: () => `${seg}${dateField(date)}${eventFields()}${saveBtn}`,
     i: () => seg + icpImportBody,
   }[type]();
@@ -875,10 +958,137 @@ function drawAdd(date) {
       const e = readEvent(f, d);
       return typeof e === 'string' ? e : change([e], [], t`Ereignis gespeichert`) ? '' : t`Nicht gespeichert.`;
     }
+    if (type === 'd') {
+      const items = [];
+      for (const p of pumpParams(s)) {
+        const raw = f.elements[`d:${p}`].value.trim();
+        if (!raw) continue; // leer heißt: nicht ändern
+        const ml = C.parseNumber(raw);
+        if (!(ml >= 0)) return t`Bitte eine gültige Menge eingeben.`;
+        // Unverändertes nicht neu eintragen, sonst füllt sich das Logbuch
+        if (s.system === 'separate' && ml === C.doseOn(list, p, d)) continue;
+        if (p === 'mg' && ml === C.doseOn(list, p, d)) continue;
+        items.push(...(p === 'both' ? C.newDose(list, d, ml) : C.newSingleDose(list, d, p, ml)));
+      }
+      if (!items.length) return pumpParams(s).some((p) => f.elements[`d:${p}`].value.trim()) ? '' : t`Bitte eine gültige Menge eingeben.`;
+      return change(items, [], t`Pumpendosis gespeichert`) ? '' : FAIL;
+    }
     const value = C.parseNumber(f.elements.ml.value);
-    if (!(type === 'd' ? value >= 0 : value > 0)) return t`Bitte eine gültige Menge eingeben.`;
-    return change(type === 'd' ? C.newDose(list, d, value) : [{ type, param, date: d, value }], [], type === 'd' ? t`Pumpendosis gespeichert` : t`Einzelgabe gespeichert`) ? '' : t`Nicht gespeichert.`;
+    if (!(value > 0)) return t`Bitte eine gültige Menge eingeben.`;
+    return change([{ type, param, date: d, value }], [], t`Einzelgabe gespeichert`) ? '' : t`Nicht gespeichert.`;
   });
+}
+
+// --- Dosiersystem ---
+function solutionFields(s) {
+  const per = t`ml je 100 Liter`;
+  const mg = `${field(t`Mg-Lösung`, 'mgBrand', s.mgBrand, t`falls vorhanden`, 'text')}${field(t`Bedarf für +10 mg/l Magnesium`, 'mgFactor', s.mgFactor ? input(s.mgFactor) : '', per)}`;
+  if (s.system === 'single') {
+    return `${field(t`Lösung`, 'khBrand', s.khBrand, '', 'text')}${field(t`Bedarf für +1 dKH`, 'khFactor', input(s.khFactor), per)}
+      ${field(t`Bedarf für +10 mg/l Calcium`, 'caFactor', input(s.caFactor), per)}${mg}`;
+  }
+  return `${s.system === 'none' ? `<p class="muted small">${t`Lösungen für gelegentliche Einzelgaben:`}</p>` : ''}
+    ${field(t`KH-Lösung`, 'khBrand', s.khBrand, '', 'text')}${field(t`Bedarf für +1 dKH`, 'khFactor', input(s.khFactor), per)}
+    ${field(t`Ca-Lösung`, 'caBrand', s.caBrand, '', 'text')}${field(t`Bedarf für +10 mg/l Calcium`, 'caFactor', input(s.caFactor), per)}${mg}`;
+}
+function openSystems() {
+  const s = store.settings;
+  openSheet(t`Dosiersystem wählen`, `<p class="muted small">${t`Kalkreaktor oder Kalkwasser kannst du danach zu jedem System dazunehmen.`}</p>
+    <ul class="log plain"><li><button type="button" data-act="system" data-id="current"><span><b>${esc(systemLabel(s))}</b><span class="muted small">${t`Dein jetziges System anpassen`}</span></span></button></li>
+    ${D.PRESETS.map((p) => `<li><button type="button" data-act="system" data-id="${p.id}"><span>${p.name}<span class="muted small">${D.SYSTEM_NAMES[p.system]}</span></span></button></li>`).join('')}</ul>`);
+}
+/** Vorlage prüfen, anpassen und übernehmen. */
+function openSystem(id) {
+  const old = store.settings;
+  const preset = D.PRESETS.find((p) => p.id === id);
+  // Bei „Andere Lösungen“ und ohne Pumpe bleiben die jetzigen Angaben als Ausgangspunkt stehen
+  const keep = !preset || preset.own || preset.system === 'none';
+  const s = { ...old, ...(preset && { system: preset.system }), ...(preset?.base && !old.base && { base: preset.base }),
+    ...(!keep && { khBrand: preset.khBrand, caBrand: preset.caBrand ?? old.caBrand, khFactor: preset.kh, caFactor: preset.ca, ...(preset.mg && { mgBrand: preset.mgBrand, mgFactor: preset.mg }) }) };
+  const own = !preset || preset.own;
+  openSheet(preset && !keep ? preset.name : t`Dosiersystem`, `
+    <label class="field"><span>${t`Dosierung`}</span><select name="system">${options(Object.entries(D.SYSTEM_NAMES).filter(([k]) => (k === 'single') === (s.system === 'single') || k === 'none'), s.system)}</select></label>
+    <label class="field"><span>${t`Läuft zusätzlich`}</span><select name="base">${options(Object.entries(D.BASE_NAMES), s.base)}</select></label>
+    ${preset?.note ? `<p class="note small">${preset.note}</p>` : ''}
+    ${solutionFields(s)}
+    ${keep ? '' : `<p class="muted small">${t`Bedarf nach Angabe des Herstellers. Vergleiche ihn mit deiner Packung, Rezepturen ändern sich.`}</p>`}
+    ${own && s.system !== 'single' ? `<details><summary>${t`Selbst angesetzt? Bedarf berechnen`}</summary><div class="stack">
+      <p class="muted small">${t`Gramm reines Salz je Liter fertiger Lösung. Der Bedarf oben füllt sich von selbst aus.`}</p>
+      ${['kh', 'ca', 'mg'].map((p) => field(R.SALTS[p][0].name, `g:${p}`, '', t`g je Liter`)).join('')}</div></details>` : ''}
+    ${saveBtn}`, (f) => {
+    const v = (k) => f.elements[k]?.value.trim();
+    const next = { system: v('system'), base: v('base'), khBrand: v('khBrand'), caBrand: v('caBrand') || old.caBrand, mgBrand: v('mgBrand'),
+      khFactor: C.parseNumber(v('khFactor')), caFactor: C.parseNumber(v('caFactor')), mgFactor: v('mgFactor') ? C.parseNumber(v('mgFactor')) : 0 };
+    if (!next.khBrand) return t`Bitte einen Namen eingeben.`;
+    if (!(next.khFactor > 0 && next.caFactor > 0 && next.mgFactor >= 0)) return t`Bitte den Bedarf je Lösung eintragen. Er steht auf der Packung oder in der Anleitung.`;
+    return saveSystem(old, next);
+  });
+}
+function ownFactor(el) {
+  const p = el.name.slice(2);
+  const grams = C.parseNumber(el.value);
+  if (grams > 0) el.form.elements[`${p}Factor`].value = fmt(D.factorFor(p, grams), 1);
+}
+function saveSystem(old, next) {
+  const day = C.today();
+  const list = store.entries;
+  const changed = ['kh', 'ca', 'mg'].filter((p) => old[`${p}Factor`] !== next[`${p}Factor`]);
+  // Andere Lösung oder andere Grundversorgung: Was vorher gemessen wurde, passt nicht mehr zur Rechnung.
+  // Kommt nur Magnesium neu dazu, bleibt der Verbrauch von KH und Calcium gültig.
+  const restart = list.length > 0 && (old.base !== next.base || changed.some((p) => p !== 'mg' || old.mgFactor > 0));
+  const running = (p) => C.doseOn(list, p, day);
+  const suggested = {};
+  if (next.system !== 'none') {
+    for (const p of ['kh', 'ca', 'mg']) if (running(p) > 0 && changed.includes(p) && old[`${p}Factor`] > 0 && next[`${p}Factor`] > 0) suggested[p] = C.round1((running(p) * next[`${p}Factor`]) / old[`${p}Factor`]);
+    if (next.system !== 'separate' && (suggested.kh ?? suggested.ca)) suggested.both = suggested.kh ?? C.round1(running('kh'));
+  }
+  const off = next.system === 'none' ? ['kh', 'ca', 'mg'].filter((p) => running(p) > 0).flatMap((p) => C.newSingleDose(list, day, p, 0)) : [];
+  try {
+    if (off.length) store.save(off);
+    store.saveSettings({ ...next, ...(restart && { since: day }) });
+  } catch { return t`Nicht gespeichert: Der Speicher des Browsers ist voll oder gesperrt.`; }
+  document.activeElement?.blur?.();
+  render();
+  toast(t`Dosiersystem gespeichert`);
+  if (Object.keys(suggested).length) { addState.type = 'd'; drawAdd(day, suggested); return ' '; } // Folgeblatt offen lassen
+  return '';
+}
+
+// --- Kalkreaktor ---
+function openReactor() {
+  const { reactor } = store.settings;
+  openSheet(t`Kalkreaktor einstellen`, `<p>${t`Miss, wie viel Wasser aus dem Reaktor läuft und welche KH es hat. Daraus folgt, was er liefert.`}</p>
+    ${field(t`Auslauf`, 'flow', reactor.flow ? input(reactor.flow) : '', t`ml pro Minute`)}
+    ${field(t`KH im Auslauf`, 'rkh', reactor.kh ? input(reactor.kh) : '', 'dKH')}
+    <div id="reactor-out" class="stack" aria-live="polite"></div>
+    <label class="check"><input type="checkbox" name="changed"><span>${t`Heute umgestellt: Der Verbrauch zählt ab jetzt neu`}</span></label>${saveBtn}`, (f) => {
+    const flow = C.parseNumber(f.elements.flow.value);
+    const kh = C.parseNumber(f.elements.rkh.value);
+    if (!(flow > 0 && kh > 0)) return t`Bitte zwei gültige Zahlen eingeben.`;
+    try { store.saveSettings({ reactor: { flow, kh } }); } catch { return FAIL; }
+    if (!f.elements.changed.checked) { toast(t`Gespeichert`); render(); return ''; }
+    return change([{ type: 'n', param: 'doc', date: C.today(), value: 0, data: { kind: 'set', text: t`${fmt(flow)} ml/min, KH ${fmt(kh)} dKH im Auslauf` } }], [], t`Umstellung gespeichert`) ? '' : FAIL;
+  });
+  reactorOutput();
+}
+function reactorOutput() {
+  const out = $('#reactor-out', sheet);
+  if (!out) return;
+  const f = $('form', sheet);
+  const s = store.settings;
+  const flow = C.parseNumber(f.elements.flow.value);
+  const kh = C.parseNumber(f.elements.rkh.value);
+  const tank = C.measurements(store.entries, 'kh').at(-1)?.value;
+  if (!(flow > 0 && kh > 0)) { out.innerHTML = ''; return; }
+  if (!tank) { out.innerHTML = `<p class="muted">${t`Dafür braucht es eine KH-Messung im Becken.`}</p>`; return; }
+  const supply = C.reactorSupply({ flow, kh }, tank, s.volume);
+  if (!supply) { out.innerHTML = `<div class="note warn">${t`Die KH im Auslauf muss über der KH im Becken liegen (${fmt(tank, 2)} dKH).`}</div>`; return; }
+  const c = C.consumption(store.entries, 'kh', s);
+  const need = c && C.reactorFlow(flow, supply.kh, c.drift);
+  out.innerHTML = `<table class="calc"><tr><td>${t`Liefert`}</td><td><b>${t`${fmt(supply.kh, 2)} dKH pro Tag`}</b></td></tr>
+      <tr><td>${t`Dazu Calcium, etwa`}</td><td>${t`${fmt(supply.ca)} mg/l pro Tag`}</td></tr>
+      ${c ? `<tr><td>${t`Damit KH ohne Dosierpumpe stabil bleibt`}</td><td><b>${t`${fmt(need)} ml/min`}</b></td></tr>` : ''}</table>
+    <p class="muted small">${c ? t`Gilt, wenn der Reaktor seit den letzten beiden Messungen so lief und die KH im Auslauf gleich bleibt. Mehr Durchfluss braucht meist auch mehr CO₂. In kleinen Schritten ändern und nachmessen.` : t`Den passenden Auslauf siehst du nach zwei KH-Messungen.`}</p>`;
 }
 
 const FAIL = t`Nicht gespeichert.`;
@@ -887,7 +1097,7 @@ const deleteBtn = (id, label) => `<button type="button" class="btn danger" data-
 const options = (items, active) => items.map(([v, l]) => `<option value="${v}"${v === active ? ' selected' : ''}>${l}</option>`).join('');
 
 // Ereignis: Wasserwechsel oder Notiz
-const eventFields = (e) => `<label class="field"><span>${t`Art`}</span><select name="kind">${options([['ww', t`Wasserwechsel`], ['note', t`Notiz`]], e?.data.kind ?? 'ww')}</select></label>
+const eventFields = (e) => `<label class="field"><span>${t`Art`}</span><select name="kind">${options([['ww', t`Wasserwechsel`], ['note', t`Notiz`], ...(store.settings.base || e?.data.kind === 'set' ? [['set', t`Kalkreaktor oder Kalkwasser umgestellt`]] : [])], e?.data.kind ?? 'ww')}</select></label>
   <div class="only-ww">${field(t`Menge`, 'liters', e?.value ? input(e.value) : '', t`Liter`)}</div>
   <label class="field"><span>${t`Notiz`}</span><textarea name="text" rows="3" maxlength="500">${esc(e?.data.text ?? '')}</textarea></label>`;
 function readEvent(f, date) {
@@ -1318,6 +1528,12 @@ const actions = {
     change(next ? [next] : [], next ? [] : [e.id], next ? t`Erledigt, wieder am ${dateLong(next.date)}` : t`Erledigt`);
   },
   activate: (d) => change(C.newDose(store.entries, C.today(), Number(d.dose)), [], t`Dosis ${fmt(Number(d.dose))} ml gilt ab heute. Pumpe umstellen!`),
+  activateplan(d) {
+    const doses = d.doses.split(',').map((x) => x.split(':'));
+    change(doses.flatMap(([p, ml]) => C.newSingleDose(store.entries, C.today(), p, Number(ml))), [], t`Neue Dosis gilt ab heute. Pumpen umstellen!`);
+  },
+  system: (d) => (d.id ? openSystem(d.id) : openSystems()),
+  reactor: openReactor,
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], t`${fmt(Number(d.ml))} ml gebucht`),
   tanks: () => openSheet(t`Aquarien`, `${tankRows()}${newTankBtn}`),
   tankopen: (d) => openTank(d.id),
@@ -1337,11 +1553,15 @@ const actions = {
 };
 function effect() {
   showReadings();
+  reactorOutput();
   const out = $('#effect', sheet);
   if (!out) return;
-  const p = addState.param;
+  const both = addState.param === 'both';
+  const p = both ? 'kh' : addState.param;
   const ml = C.parseNumber($('form', sheet).elements.ml.value);
-  out.textContent = ml > 0 ? t`Hebt ${PARAMS[p].name} um etwa ${fmt(ml / C.mlPerUnit(p, store.settings), p === 'kh' ? 2 : 1)} ${PARAMS[p].unit}. Zählt als nach der Messung des Tages gegeben.`
+  const lifts = (q) => `${DOSED[q].name} ${t`um etwa`} ${fmt(ml / C.mlPerUnit(q, store.settings), q === 'kh' ? 2 : 1)} ${DOSED[q].unit}`;
+  const lifted = both ? `${lifts('kh')}, ${lifts('ca')}` : lifts(p);
+  out.textContent = ml > 0 ? t`Hebt ${lifted}. Zählt als nach der Messung des Tages gegeben.`
     : t`Zählt als nach der Messung des Tages gegeben.`;
 }
 
@@ -1371,6 +1591,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   if (ev.target.closest('#calc')) calcOutput();
+  if (/^g:/.test(ev.target.name)) ownFactor(ev.target);
   if (ev.target.closest('#sheet')) effect();
   if (ev.target.id === 'catalog-q') drawCatalog();
 });
@@ -1402,10 +1623,10 @@ main.addEventListener('change', (ev) => {
   if (/^(own|ref):/.test(name)) { saveRef(f, name.split(':')[1]); return; }
   if (name.includes(':')) { saveRange(f, name.split(':')[1]); return; }
   const optional = ['mgFactor', 'saltKh', 'saltCa', 'saltMg'].includes(name);
-  const text = ['strategy', 'khBrand', 'caBrand', 'name'].includes(name);
+  const text = ['strategy', 'khBrand', 'caBrand', 'mgBrand', 'name'].includes(name);
   const v = text ? value.trim() : optional && !value.trim() ? 0 : C.parseNumber(value);
   const err = $('.error', f);
-  if (text ? !v && name !== 'name' : !(v > 0 || (optional && v === 0))) { err.textContent = t`Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.`; return; }
+  if (text ? !v && !['name', 'mgBrand'].includes(name) : !(v > 0 || (optional && v === 0))) { err.textContent = t`Bitte einen gültigen Wert eingeben. Der alte Wert gilt weiter.`; return; }
   err.textContent = '';
   try { store.saveSettings({ [name]: v }); toast(t`Gespeichert`); if (name === 'name') $('#tankswitch').textContent = tankName(); } catch { toast(t`Speichern fehlgeschlagen.`); }
 });

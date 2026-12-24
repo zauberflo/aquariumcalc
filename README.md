@@ -5,7 +5,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 
 **[App öffnen](https://zauberflo.github.io/aquariumcalc/docs/)** · [Mit Beispieldaten ansehen](https://zauberflo.github.io/aquariumcalc/docs/?demo)
 
-- **Dosierung:** berechnet aus KH- und Calcium-Messungen den Verbrauch und die gemeinsame Tagesdosis für Zwei-Komponenten-Lösungen (z. B. Oceamo Duo).
+- **Dosierung:** berechnet aus den Messungen den Verbrauch und die Tagesdosis. Je Aquarium wählbar: gleiche Mengen (z. B. Oceamo Duo), jede Lösung einzeln mit Magnesium (z. B. Balling Light), eine Lösung für alles (z. B. All-For-Reef), dazu oder allein Kalkreaktor oder Kalkwasser.
 - **Wasserwerte:** Verlauf von KH, Calcium, Magnesium, Nitrat, Phosphat, Salinität, Temperatur und pH.
 - **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
@@ -33,6 +33,7 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | Datei | Aufgabe |
 |---|---|
 | `docs/js/calc.js` | Rechenlogik, reine Funktionen |
+| `docs/js/dosing.js` | Dosiersysteme zur Auswahl, Bedarf nach Herstellerangaben mit Quelle |
 | `docs/js/reef.js` | Weitere Wasserwerte, Messgeräte (z. B. Hanna HI736), Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
@@ -74,7 +75,11 @@ kommen in der Sprache des Geräts, ihre Texte stehen in `webpush.js`.
 ## Rechnung
 
 `Verbrauch = Pumpe + Einzelgaben − Wertänderung × ml pro Einheit`, zwischen den letzten zwei
-Messtagen. Einzelgaben gelten als nach der Messung des Tages gegeben.
+Messtagen, bei Magnesium über bis zu 28 Tage. Einzelgaben gelten als nach der Messung des Tages gegeben.
+
+Kalkreaktor und Kalkwasser laufen als Grundversorgung mit: Der berechnete Verbrauch ist dann das, was daneben noch fehlt.
+Nach einem Wechsel des Dosiersystems oder einer Umstellung des Reaktors zählen nur Messungen ab diesem Tag.
+Der Reaktor liefert `Auslauf (l/Tag) × (KH im Auslauf − KH im Becken) ÷ Volumen`, dazu etwa 7,2 mg/l Calcium je dKH.
 
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
 PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.

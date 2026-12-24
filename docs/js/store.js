@@ -13,6 +13,8 @@ export const DEFAULTS = {
   volume: 572, khBrand: 'Oceamo Duo KH', caBrand: 'Oceamo Duo Ca',
   khFactor: 10, caFactor: 14.2, khTarget: 7.5, caTarget: 420,
   strategy: 'mean', updatedAt: 0,
+  // Dosiersystem und Grundversorgung (siehe calc.js); since = Tag des letzten Wechsels; reactor = letzte Einstellung
+  system: 'duo', base: '', since: '', reactor: { flow: 0, kh: 0 }, mgBrand: '', mgTarget: 1320,
   // Weitere Werte: welche gemessen werden, eigene Bereiche, Salz laut Packung, optionale Mg-Lösung
   active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
   // Gehalt der Salzmischung bei 35 PSU (0 = unbekannt); refs = {param: [eigener Messwert, Sollwert der Referenzlösung]}
@@ -23,14 +25,14 @@ export const DEFAULTS = {
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
 
 // Einträge mit Text (param ist immer 'doc'):
-//   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'note', text}}
+//   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'set'|'note', text}}, 'set' = Reaktor oder Kalkwasser umgestellt
 //   a = Tier      {date: eingesetzt am, value: Anzahl, data:{name, art, group, note, gone}}, art = Kennung im Artenkatalog
 //   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
 //   i = ICP       {date: Probenahme, value: Zahl der Werte, data:{lab, values}}, Einheiten siehe icp.js
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const GROUPS = { fish: t`Fische`, coral: t`Korallen`, other: t`Wirbellose und andere` };
 const DOCS = {
-  n: (d) => ({ kind: d.kind === 'ww' ? 'ww' : 'note', text: text(d.text, 500) }),
+  n: (d) => ({ kind: ['ww', 'set'].includes(d.kind) ? d.kind : 'note', text: text(d.text, 500) }),
   a: (d) => ({ name: text(d.name, 80), art: text(d.art, 60), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),
   r: (d) => ({ text: text(d.text, 80) }),
   i: (d) => ({ lab: text(d.lab, 60), values: Object.fromEntries(ICP_KEYS.filter((k) => num(d.values?.[k])).map((k) => [k, d.values[k]])) }),
@@ -39,7 +41,7 @@ const DOCS = {
 /** Prüft fremde Daten (Backup, Sync). Liefert null, wenn unbrauchbar. */
 export function cleanEntry(e) {
   if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 80) return null;
-  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['kh', 'ca'], d: ['both', 'kh', 'ca'], n: ['doc'], a: ['doc'], r: ['doc'], i: ['doc'] }[e.type];
+  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['both', 'kh', 'ca', 'mg'], d: ['both', 'kh', 'ca', 'mg'], n: ['doc'], a: ['doc'], r: ['doc'], i: ['doc'] }[e.type];
   if (!params?.includes(e.param) || !isIsoDate(e.date) || !num(e.value)) return null;
   const out = { id: e.id, type: e.type, param: e.param, date: e.date, value: e.value,
     updatedAt: num(e.updatedAt) ? e.updatedAt : 1 };
@@ -52,9 +54,14 @@ export function cleanSettings(s) {
   const out = { ...DEFAULTS };
   if (!s || typeof s !== 'object') return out;
   out.name = text(s.name, 40);
-  for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget']) if (num(s[k], 0.01)) out[k] = s[k];
+  for (const k of ['volume', 'khFactor', 'caFactor', 'khTarget', 'caTarget', 'mgTarget']) if (num(s[k], 0.01)) out[k] = s[k];
   for (const k of ['khBrand', 'caBrand']) if (typeof s[k] === 'string' && s[k].trim()) out[k] = s[k].trim().slice(0, 60);
   if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
+  if (['duo', 'separate', 'single', 'none'].includes(s.system)) out.system = s.system;
+  if (['reactor', 'kalk'].includes(s.base)) out.base = s.base;
+  if (isIsoDate(s.since)) out.since = s.since;
+  out.mgBrand = text(s.mgBrand, 60);
+  out.reactor = { flow: num(s.reactor?.flow) ? s.reactor.flow : 0, kh: num(s.reactor?.kh) ? s.reactor.kh : 0 };
   for (const k of ['saltPer', 'mgFactor', 'saltKh', 'saltCa', 'saltMg']) if (num(s[k], 0.01)) out[k] = s[k];
   if (Array.isArray(s.active)) out.active = EXTRA_KEYS.filter((k) => s.active.includes(k));
   out.ranges = {};
@@ -138,8 +145,8 @@ export function createStore({ storage = globalThis.localStorage, key = KEY } = {
       });
       // Eine gemeinsame Dosis ersetzt getrennte Dosen desselben Tages.
       for (const p of put) {
-        if (p.type === 'd' && p.param === 'both') {
-          entries = entries.map((e) => (e.type === 'd' && e.param !== 'both' && e.date === p.date && !e.deleted
+        if (p.type === 'd' && p.param === 'both') { // Magnesium läuft getrennt
+          entries = entries.map((e) => (e.type === 'd' && ['kh', 'ca'].includes(e.param) && e.date === p.date && !e.deleted
             ? { ...e, deleted: true, updatedAt: stamp(e.id) } : e));
         }
       }
