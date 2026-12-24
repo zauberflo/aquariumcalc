@@ -250,7 +250,6 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
     if (!drive.connected) {
       return `${head}<p>${t`Mit deinem eigenen Google Drive sind deine Fotos gesichert und auf deinen anderen Geräten zu sehen. AquaCalc sieht dort nur die Fotos, die es selbst ablegt.`}</p>
         ${cloud && !cloud.state.vault ? `<p class="muted small">${t`Für mehrere Geräte brauchst du dazu dein Profil, damit die Fotos zum richtigen Aquarium kommen.`}</p>` : ''}
-        ${tanks.list.some((x) => x.store.sync?.url) ? `<p class="muted small">${t`Über dein Google Sheet gehen die Fotos schon in dein Google Drive. Diese Verbindung brauchst du nur für Aquarien ohne Google Sheet.`}</p>` : ''}
         <div><button class="btn soft" data-act="driveconnect">${t`Mit Google Drive verbinden`}</button></div></section>`;
     }
     return `${head}<p class="ok">${drive.mail ? t`Verbunden mit ${esc(drive.mail)}` : t`Verbunden`}</p>
