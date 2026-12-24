@@ -25,11 +25,14 @@ export function createTools(ui, ctx) {
   const plain = (n) => (n === undefined ? '' : fmt(n, 3)); // Phosphat braucht drei Stellen
   const volume = () => field(t`Wasservolumen`, 'vol', input(ctx.settings().volume), t`Liter netto`);
 
+  /** Eigene Lösung aus dem Setup. Eine Komplettlösung hebt nicht nur Calcium, sie steht deshalb nur bei KH. */
+  const ownName = (p, s) => (p === 'kh' ? s.khBrand : p === 'ca' ? (s.system === 'single' ? null : s.caBrand) : s.mgFactor > 0 ? s.mgBrand || t`Eigene Mg-Lösung` : null);
+
   const forms = {
     raise() {
       const s = ctx.settings();
       const p = st.raise;
-      const own = p === 'kh' ? s.khBrand : p === 'ca' ? s.caBrand : s.mgFactor > 0 ? t`Eigene Mg-Lösung` : null;
+      const own = ownName(p, s);
       return `<h2>${t`Wert anheben`}</h2>${segment('toolopt', p, [['kh', 'KH'], ['ca', t`Calcium`], ['mg', t`Magnesium`]])}
         ${istSoll(p)}${volume()}
         ${select(t`Mittel`, 'salt', [...(own ? [['own', own]] : []), ...R.SALTS[p].map((x) => [x.id, x.name])])}`;
@@ -73,12 +76,12 @@ export function createTools(ui, ctx) {
       const limit = t`So steigt ${name} um höchstens ${fmt(R.MAX_STEP[p])} ${unit} pro Tag.`;
       const s = ctx.settings();
       if (salt === 'own') {
-        const per = p === 'mg' ? (vol / 100) * (s.mgFactor / 10) : C.mlPerUnit(p, { ...s, volume: vol });
+        const per = C.mlPerUnit(p, { ...s, volume: vol });
         const ml = (soll - ist) * per;
         const days = Math.ceil((soll - ist) / R.MAX_STEP[p] - 1e-9);
-        return `<h2>${esc(p === 'kh' ? s.khBrand : p === 'ca' ? s.caBrand : t`Eigene Mg-Lösung`)}</h2><p class="value">${fmt(ml)} <small>${t`ml insgesamt`}</small></p>
+        return `<h2>${esc(ownName(p, s))}</h2><p class="value">${fmt(ml)} <small>${t`ml insgesamt`}</small></p>
           ${spread(days, `${fmt(ml / days)} ml`, limit)}
-          <p class="muted small">${t`Zusätzlich zur laufenden Pumpendosis.`}${p === 'mg' ? '' : ` ${t`Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.`}`}</p>`;
+          <p class="muted small">${t`Zusätzlich zur laufenden Pumpendosis.`}${p === 'mg' || s.system !== 'duo' ? '' : ` ${t`Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.`}`}</p>`;
       }
       const r = R.raise(p, salt, ist, soll, vol);
       return `<h2>${r.salt.name}</h2><p class="value">${grams(r.grams)}</p>${spread(r.days, `${fmt(r.grams / r.days, 1)} g`, limit)}

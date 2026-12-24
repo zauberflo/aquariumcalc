@@ -2,17 +2,28 @@
 //
 // Einträge (siehe store.js):
 //   m = Messwert      {type:'m', param:'kh'|'ca', date, value}
-//   x = Einzelgabe    {type:'x', param:'kh'|'ca', date, value: ml}   gilt als NACH der Messung des Tages
-//   d = Pumpendosis   {type:'d', param:'both'|'kh'|'ca', date, value: ml/Tag}   gilt ab diesem Tag
+//   x = Einzelgabe    {type:'x', param:'kh'|'ca'|'mg'|'both', date, value: ml}   gilt als NACH der Messung des Tages
+//   d = Pumpendosis   {type:'d', param:'both'|'kh'|'ca'|'mg', date, value: ml/Tag}   gilt ab diesem Tag
 //
-// Grundsatz Oceamo Duo: KH- und Ca-Lösung werden in GLEICHER Menge dosiert,
-// sonst droht auf Dauer eine Ionenverschiebung.
+// 'both' meint KH und Ca zusammen, nie Magnesium.
+//
+// Dosiersystem (s.system):
+//   duo       KH- und Ca-Lösung in gleicher Menge, z. B. Oceamo Duo
+//   separate  jede Lösung mit eigener Menge, z. B. Balling Light
+//   single    eine Lösung für KH und Ca, z. B. All-For-Reef; Einzelgaben tragen 'both'
+//   none      keine Pumpe
+// Kalkreaktor oder Kalkwasser (s.base) laufen als Grundversorgung mit: Der berechnete Bedarf ist das, was
+// daneben noch fehlt. Wird dort etwas verstellt, zählen nur noch Messungen ab diesem Tag (siehe since).
 import { lang, t } from './i18n.js';
 
 export const PARAMS = {
   kh: { name: 'KH', unit: 'dKH', digits: 1, step: 0.1, tol: 0.2, maxStep: 1, range: [6, 10] },
   ca: { name: 'Ca', unit: 'mg/l', digits: 0, step: 5, tol: 10, maxStep: 30, range: [360, 480] },
 };
+// Alles, was sich dosieren lässt. Magnesium bleibt aus PARAMS heraus, dort stehen nur die beiden Hauptwerte.
+export const DOSED = { ...PARAMS, mg: { name: 'Mg', unit: 'mg/l', digits: 0, step: 10, tol: 30, maxStep: 50, range: [1150, 1450] } };
+export const CA_PER_DKH = 40.078 / 2 / 2.8; // mg/l Calcium, die beim Auflösen von Kalk mit 1 dKH kommen
+export const MG_DAYS = 28; // Magnesium ändert sich langsam: über einen längeren Zeitraum rechnen
 export const DEVIATION_WARN = 0.15; // relative Abweichung KH-/Ca-Verbrauch
 export const BALANCE_WARN = 0.05;   // relative Abweichung der dosierten Mengen
 export const BALANCE_DAYS = 30;
@@ -34,22 +45,23 @@ export function today(tz = 'Europe/Vienna') {
 }
 
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.updatedAt || 0) - (b.updatedAt || 0));
+const covers = (e, param) => e.param === param || (e.param === 'both' && param !== 'mg');
 const sum = (list) => list.reduce((s, e) => s + e.value, 0);
 
 export const measurements = (entries, param) =>
   entries.filter((e) => e.type === 'm' && e.param === param).sort(byDate);
 export const extras = (entries, param) =>
-  entries.filter((e) => e.type === 'x' && e.param === param).sort(byDate);
+  entries.filter((e) => e.type === 'x' && covers(e, param)).sort(byDate);
 
 /** ml Lösung für +1 Einheit (1 dKH bzw. 1 mg/l) im ganzen Becken. */
 export function mlPerUnit(param, s) {
-  // KH-Faktor: ml für +1 dKH / 100 L.  Ca-Faktor: ml für +10 mg/l / 100 L.
-  return (s.volume / 100) * (param === 'ca' ? s.caFactor / 10 : s.khFactor);
+  // KH-Faktor: ml für +1 dKH / 100 L.  Ca- und Mg-Faktor: ml für +10 mg/l / 100 L.
+  return (s.volume / 100) * (param === 'kh' ? s.khFactor : s[`${param}Factor`] / 10);
 }
 
 /** Pumpendosis an einem Tag. Vor dem ersten Eintrag gilt die erste bekannte Dosis; ohne Eintrag null. */
 export function doseOn(entries, param, date) {
-  const list = entries.filter((e) => e.type === 'd' && (e.param === 'both' || e.param === param)).sort(byDate);
+  const list = entries.filter((e) => e.type === 'd' && covers(e, param)).sort(byDate);
   if (!list.length) return null;
   let dose = list[0].value;
   for (const e of list) {
@@ -59,13 +71,23 @@ export function doseOn(entries, param, date) {
   return dose;
 }
 
+/** Eigene Dosis für eine einzelne Lösung; die allererste Dosis bleibt wie bei newDose für die Tage davor. */
+export function newSingleDose(entries, date, param, value) {
+  const out = [{ type: 'd', param, date, value }];
+  const own = entries.filter((e) => ['m', 'x', 'd'].includes(e.type) && covers(e, param)).sort(byDate);
+  const first = own.find((e) => e.type === 'd');
+  const start = own[0]?.date;
+  if (first?.date === date && start < date) out.unshift({ type: 'd', param, date: start, value: doseOn(entries, param, start) });
+  return out;
+}
+
 /**
  * Einträge für eine neue gemeinsame Dosis ab `date`. Wird dabei die allererste Dosis am selben Tag
  * ersetzt, bleibt sie für die Tage davor erhalten – sonst änderte sich der Verbrauch rückwirkend.
  */
 export function newDose(entries, date, value) {
   const out = [{ type: 'd', param: 'both', date, value }];
-  const doses = entries.filter((e) => e.type === 'd').sort(byDate);
+  const doses = entries.filter((e) => e.type === 'd' && e.param !== 'mg').sort(byDate);
   // Nur KH, Ca und Dosen zählen, nicht z. B. ältere Magnesiumwerte oder Tiere
   const start = entries.filter((e) => e.param === 'both' || PARAMS[e.param]).map((e) => e.date).sort()[0];
   if (doses[0]?.date === date && start < date) {
@@ -83,20 +105,27 @@ function pumped(entries, param, from, to) {
   return total;
 }
 
+/** Ab wann Messungen für den Verbrauch zählen: letzter Wechsel des Systems oder letzte Umstellung des Reaktors. */
+export const since = (entries, s) => entries.filter((e) => e.type === 'n' && e.data?.kind === 'set')
+  .reduce((d, e) => (e.date > d ? e.date : d), s.since ?? '');
+
 /**
- * Verbrauch aus den letzten zwei Messtagen.
+ * Verbrauch aus den letzten zwei Messtagen, bei Magnesium über bis zu MG_DAYS Tage.
  *   Verbrauch (ml) = Pumpe + Einzelgaben − Wertänderung × ml pro Einheit
  * Pumpe: Starttag bis Tag vor dem Endtag. Einzelgaben: ab Starttag bis vor dem Endtag.
  */
 export function consumption(entries, param, s) {
-  const meas = measurements(entries, param);
-  if (meas.length < 2 || !(s.volume > 0)) return null;
-  if (doseOn(entries, param, meas.at(-1).date) === null) return null;
-  const [prev, last] = meas.slice(-2);
+  const from = since(entries, s);
+  const meas = measurements(entries, param).filter((e) => e.date >= from);
+  const mpe = mlPerUnit(param, s);
+  if (meas.length < 2 || !(mpe > 0)) return null;
+  if (s.system !== 'none' && doseOn(entries, param, meas.at(-1).date) === null) return null;
+  const last = meas.at(-1);
+  const near = param === 'mg' && meas.find((e) => daysBetween(e.date, last.date) <= MG_DAYS);
+  const prev = near && near !== last ? near : meas.at(-2);
   const days = daysBetween(prev.date, last.date);
   if (days <= 0) return null;
 
-  const mpe = mlPerUnit(param, s);
   const extra = sum(extras(entries, param).filter((e) => e.date >= prev.date && e.date < last.date));
   const pump = pumped(entries, param, prev.date, last.date);
   const change = last.value - prev.value;
@@ -105,7 +134,9 @@ export function consumption(entries, param, s) {
     prev, last, days, mpe, extra, pump, change, total,
     need: Math.max(0, total / days),
     negative: total < 0,
-    err: (PARAMS[param].tol * mpe) / days, // ml/Tag bei typischem Messfehler
+    err: (DOSED[param].tol * mpe) / days, // ml/Tag bei typischem Messfehler
+    drift: -total / mpe / days, // Einheiten pro Tag ohne Pumpe und Einzelgaben
+    tol: DOSED[param].tol / days,
   };
 }
 
@@ -114,11 +145,12 @@ export function boost(entries, param, s, date) {
   const last = measurements(entries, param).at(-1);
   if (!last) return null;
   const mpe = mlPerUnit(param, s);
-  const { maxStep, unit } = PARAMS[param];
+  if (!(mpe > 0)) return null;
+  const { maxStep, unit } = DOSED[param];
   const given = extras(entries, param);
   const pending = sum(given.filter((e) => e.date >= last.date));
   const now = last.value + pending / mpe;
-  const target = param === 'ca' ? s.caTarget : s.khTarget;
+  const target = s[`${param}Target`];
   const missing = target - now;
   // Was heute schon gegeben wurde, zählt aufs Tageslimit.
   const left = Math.max(0, maxStep - sum(given.filter((e) => e.date === date)) / mpe);
@@ -132,8 +164,40 @@ export function boost(entries, param, s, date) {
   };
 }
 
+/**
+ * Tagesdosis für eine einzelne Lösung. Magnesium lässt sich nur grob messen, deshalb bleibt seine Dosis,
+ * solange der Unterschied im Messfehler liegt.
+ */
+export function plan(entries, param, s, date) {
+  if (s.system === 'none') return null;
+  const use = consumption(entries, param, s);
+  if (!use) return null;
+  const current = doseOn(entries, param, date);
+  const withinNoise = Math.abs(use.need - current) <= use.err;
+  const dose = param === 'mg' && withinNoise ? current : round1(use.need);
+  const delta = round1(dose - current);
+  return { param, use, dose, current, delta, changed: delta !== 0, withinNoise };
+}
+
+/** Was ein Kalkreaktor liefert: Auslauf in ml/min, KH im Auslauf und im Becken. */
+export function reactorSupply({ flow, kh }, tankKh, volume) {
+  if (!(flow > 0 && kh > tankKh && tankKh > 0 && volume > 0)) return null;
+  const perDay = (flow * 1.44 * (kh - tankKh)) / volume;
+  return { kh: perDay, ca: perDay * CA_PER_DKH };
+}
+/** Auslauf in ml/min, mit dem KH stabil bliebe. drift = gemessene Änderung in dKH pro Tag. */
+export const reactorFlow = (flow, supply, drift) => Math.max(0, (flow * (supply - drift)) / supply);
+
+/** Dosierte Mengen je Lösung von `from` bis heute (Pumpe bis gestern + alle Einzelgaben). */
+function dosed(entries, p, from, date) {
+  const pump = pumped(entries, p, from, date);
+  const extra = sum(extras(entries, p).filter((e) => e.date >= from && e.date <= date));
+  return { pump, extra, total: pump + extra };
+}
+
 /** Gemeinsame Tagesdosis für beide Lösungen. */
 export function recommend(entries, s, date) {
+  if (s.system === 'none' || s.system === 'separate') return null;
   const r = { kh: consumption(entries, 'kh', s), ca: consumption(entries, 'ca', s) };
   const have = ['kh', 'ca'].filter((p) => r[p]);
   if (!have.length) return null;
@@ -170,19 +234,24 @@ export function recommend(entries, s, date) {
   return out;
 }
 
-/** Dosierte Gesamtmengen der letzten 30 Tage (Pumpe bis gestern + alle Einzelgaben). */
-export function balance(entries, date) {
+/** Dosierte Mengen aller Lösungen im selben Zeitraum, ohne Vergleich: beim Dosieren mit eigenen Mengen. */
+export function amounts(entries, params, date, from = '') {
+  const have = params.map((p) => [p, entries.filter((e) => ['x', 'd'].includes(e.type) && covers(e, p)).map((e) => e.date).sort()[0]]).filter(([, d]) => d);
+  if (!have.length) return null;
+  const start = [addDays(date, -BALANCE_DAYS), from, have.map(([, d]) => d).sort()[0]].sort().at(-1);
+  const list = have.map(([param]) => ({ param, ...dosed(entries, param, start, date) }));
+  return list.some((x) => x.total > 0) ? { start, list } : null;
+}
+
+/** Dosierte Gesamtmengen der letzten 30 Tage; `from` = nicht weiter zurück als bis zu diesem Tag. */
+export function balance(entries, date, from = '') {
   const first = (p) => entries.filter((e) => e.param === p || e.param === 'both').map((e) => e.date).sort()[0];
   const fk = first('kh');
   const fc = first('ca');
   if (!fk || !fc) return null;
-  const start = [addDays(date, -BALANCE_DAYS), fk, fc].sort().at(-1);
+  const start = [addDays(date, -BALANCE_DAYS), from, fk, fc].sort().at(-1);
   const out = { start, days: Math.max(0, daysBetween(start, date)) };
-  for (const p of ['kh', 'ca']) {
-    const pump = pumped(entries, p, start, date);
-    const extra = sum(extras(entries, p).filter((e) => e.date >= start && e.date <= date));
-    out[p] = { pump, extra, total: pump + extra };
-  }
+  for (const p of ['kh', 'ca']) out[p] = dosed(entries, p, start, date);
   out.diff = out.kh.total - out.ca.total;
   const mean = (out.kh.total + out.ca.total) / 2;
   if (mean <= 0) return null;
@@ -194,8 +263,8 @@ export function balance(entries, date) {
 export function setupWarnings(s) {
   const w = [];
   if (!(s.volume >= 50 && s.volume <= 3000)) w.push(t`Beckenvolumen wirkt unplausibel (üblich 50–3000 L).`);
-  if (!(s.khFactor >= 2 && s.khFactor <= 40)) w.push(t`KH-Faktor wirkt unplausibel (typisch 5–25).`);
-  if (!(s.caFactor >= 2 && s.caFactor <= 40)) w.push(t`Ca-Faktor wirkt unplausibel (typisch 5–25).`);
+  if (!(s.khFactor >= 2 && s.khFactor <= 100)) w.push(t`KH-Faktor wirkt unplausibel (typisch 5–60).`);
+  if (!(s.caFactor >= 2 && s.caFactor <= 100)) w.push(t`Ca-Faktor wirkt unplausibel (typisch 5–60).`);
   return w;
 }
 

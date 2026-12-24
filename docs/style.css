@@ -2,7 +2,7 @@
   color-scheme: light dark;
   --bg: #e8f0f4; --surface: #fff; --sunk: #eef4f7; --raised: #fff; --line: #d3e0e7;
   --ink: #0b2733; --muted: #4c6875; --accent: #0b5fae; --on-accent: #fff;
-  --kh: #0a6fc2; --ca: #e0573e;
+  --kh: #0a6fc2; --ca: #e0573e; --mg: #3f8f6b;
   --hero-a: #0b4f8f; --hero-b: #1c7fc4;
   --warn: #8a5300; --warn-bg: #fdf0d8; --good: #12664a; --bad: #b3261e;
   /* Systemleisten am Rand; links und rechts verschieden, z. B. iPhone Duo mit Leiste nur auf einer Seite */
@@ -13,7 +13,7 @@
   :root {
     --bg: #061a26; --surface: #0d2a3a; --sunk: #123446; --raised: #2b5f7a; --line: #1f4559;
     --ink: #e6f1f5; --muted: #9ab6c3; --accent: #6db5f5; --on-accent: #05202f;
-    --kh: #3d92e6; --ca: #e2674f; --hero-a: #0a3d6e; --hero-b: #14639c;
+    --kh: #3d92e6; --ca: #e2674f; --mg: #58b48a; --hero-a: #0a3d6e; --hero-b: #14639c;
     --warn: #f5c873; --warn-bg: #3a2e14; --good: #6fd3ab; --bad: #ff9d92;
   }
 }
@@ -69,9 +69,15 @@ main > * { min-width: 0; }
 .hero .btn:focus-visible { outline-color: #fff; }
 .hero ul { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid rgb(255 255 255 / .28); display: grid; gap: 4px; }
 .hero li { display: flex; justify-content: space-between; gap: 12px; }
+.hero .plan { gap: 12px; margin-bottom: 12px; }
+.hero .plan li { align-items: center; }
+.hero .plan span { min-width: 0; font-weight: 600; }
+.hero .plan span small { display: block; font-size: .875rem; font-weight: 400; }
+.hero .plan b { font-size: 1.75rem; white-space: nowrap; }
+.hero .plan b small { font-size: 1rem; }
 
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--c); }
-.kh { --c: var(--kh); } .ca { --c: var(--ca); }
+.kh { --c: var(--kh); } .ca { --c: var(--ca); } .mg { --c: var(--mg); }
 .value { font-size: 2.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
 .value small { font-size: 1rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 
@@ -166,7 +172,7 @@ details[open] summary::after { transform: rotate(90deg); }
 .chips span { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 13px; background: var(--sunk); font-weight: 600; font-size: .9375rem; }
 .chips input:checked + span { background: var(--accent); color: var(--on-accent); }
 .chips input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-form:has([name=kind] [value=note]:checked) .only-ww { display: none; }
+form:has([name=kind] :is([value=note], [value=set]):checked) .only-ww { display: none; }
 .key.both { background: linear-gradient(90deg, var(--kh) 50%, var(--ca) 50%); }
 
 /* Formulare */
