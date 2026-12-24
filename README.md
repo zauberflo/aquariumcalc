@@ -27,12 +27,22 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
 | `docs/js/push.js` | Mitteilungen: Anmeldung dieses Geräts beim Mitteilungsdienst |
+| `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
 | `docs/js/app.js`, `chart.js` | Oberfläche |
 
 Neue Dateien müssen in die Liste in `docs/sw.js`, sonst fehlen sie offline.
 
 `app.py`, `requirements.txt` und `.devcontainer/` gehören zur alten Streamlit-Fassung und können
 weg, sobald die Daten übernommen sind.
+
+## Sprachen
+
+AquaCalc richtet sich nach der Sprache des Geräts: Deutsch, sonst Englisch. Umstellen lässt es sich im Setup und beim
+ersten Start; die Wahl gilt für das Gerät. Selbst Eingegebenes wird nicht übersetzt.
+
+Im Code steht der deutsche Text als ``t`Neues Aquarium` ``. Er ist der Schlüssel zur englischen Fassung in `en.js`,
+Werte heißen dort `{0}`, `{1}`. `npm test` meldet fehlende und überflüssige Übersetzungen. Mitteilungen kommen auf
+Englisch, sobald im Sheet die aktuelle Fassung des Skripts läuft.
 
 ## Rechnung
 

@@ -1,17 +1,18 @@
 // Fotos in voller Größe: zoomen, blättern und zwei Aufnahmen vergleichen.
 import { daysBetween } from './calc.js';
+import { lang, locale, t } from './i18n.js';
 
 /** Abstand zweier Tage in Worten, z. B. „5 Monate“. */
 export function span(a, b) {
   const days = Math.abs(daysBetween(a, b));
-  if (days === 0) return 'am selben Tag';
-  if (days === 1) return '1 Tag';
-  if (days < 60) return `${days} Tage`;
+  if (days === 0) return t`am selben Tag`;
+  if (days === 1) return t`1 Tag`;
+  if (days < 60) return t`${days} Tage`;
   const months = Math.round(days / 30.44);
-  if (months < 24) return `${months} Monate`;
+  if (months < 24) return t`${months} Monate`;
   const years = Math.floor(months / 12);
   const rest = months % 12;
-  return `${years} Jahre${rest ? ` und ${rest} ${rest === 1 ? 'Monat' : 'Monate'}` : ''}`;
+  return `${t`${years} Jahre`}${rest ? ` ${t`und ${rest} ${rest === 1 ? t`Monat` : t`Monate`}`}` : ''}`;
 }
 
 /** Erste und letzte Aufnahme einer Reihe (neueste zuerst), wenn sie an verschiedenen Tagen entstanden. */
@@ -20,6 +21,7 @@ export function growthPair(series) {
   return first && first.date !== series[0].date ? [first, series[0]] : null;
 }
 
+const shortDate = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const MAX_ZOOM = 8;
 export const home = () => ({ x: 0, y: 0, s: 1 });
 
@@ -46,7 +48,7 @@ export function limit(t, free = 0) {
 export function createViewer({ photos, title, date, esc, onEdit }) {
   const box = document.createElement('dialog');
   box.className = 'viewer';
-  box.setAttribute('aria-label', 'Foto');
+  box.setAttribute('aria-label', t`Foto`);
   document.body.append(box);
   const $ = (sel) => box.querySelector(sel);
 
@@ -62,30 +64,30 @@ export function createViewer({ photos, title, date, esc, onEdit }) {
     const t = views[img.dataset.slot];
     img.style.transform = `translate(${t.x * 100}%, ${t.y * 100}%) scale(${t.s})`;
   });
-  const picture = (p, slot) => `<img data-slot="${slot}" data-id="${esc(p.id)}" draggable="false" alt="Foto vom ${date(p.date)}${p.text ? `: ${esc(p.text)}` : ''}">`;
+  const picture = (p, slot) => `<img data-slot="${slot}" data-id="${esc(p.id)}" draggable="false" alt="${t`Foto vom ${date(p.date)}`}${p.text ? `: ${esc(p.text)}` : ''}">`;
   const load = () => box.querySelectorAll('img[data-id]').forEach(async (img) => {
     try {
       const url = await photos.url(img.dataset.id);
       if (url) img.src = url; else throw 0;
-    } catch { img.closest('.pane')?.setAttribute('data-error', 'Das Foto ließ sich nicht laden.'); }
+    } catch { img.closest('.pane')?.setAttribute('data-error', t`Das Foto ließ sich nicht laden.`); }
   });
-  const head = (p) => `<header><h2>${esc(title(p))}</h2><button type="button" data-v="close" aria-label="Schließen">✕</button></header>`;
+  const head = (p) => `<header><h2>${esc(title(p))}</h2><button type="button" data-v="close" aria-label="${t`Schließen`}">✕</button></header>`;
 
   function drawOne() {
     const p = series[shown];
     box.innerHTML = `${head(p)}<div class="pane" data-pane="0">${picture(p, 0)}</div>
       <footer><p><b>${date(p.date)}</b>${p.text ? `<br>${esc(p.text)}` : ''}</p>
       <div class="bar-btns">
-        <button type="button" data-v="older" aria-label="Älteres Foto" ${shown < series.length - 1 ? '' : 'disabled'}>‹</button>
-        ${sameOwner(p).length > 1 ? '<button type="button" data-v="compare">Vergleichen</button>' : ''}
-        <button type="button" data-v="edit">Bearbeiten</button>
-        <button type="button" data-v="newer" aria-label="Neueres Foto" ${shown > 0 ? '' : 'disabled'}>›</button>
+        <button type="button" data-v="older" aria-label="${t`Älteres Foto`}" ${shown < series.length - 1 ? '' : 'disabled'}>‹</button>
+        ${sameOwner(p).length > 1 ? `<button type="button" data-v="compare">${t`Vergleichen`}</button>` : ''}
+        <button type="button" data-v="edit">${t`Bearbeiten`}</button>
+        <button type="button" data-v="newer" aria-label="${t`Neueres Foto`}" ${shown > 0 ? '' : 'disabled'}>›</button>
       </div></footer>`;
     load(); paint();
   }
 
-  const choose = (slot) => `<label><span>${slot ? 'Später' : 'Früher'}</span><select data-pick="${slot}">${series.map((p, i) =>
-    `<option value="${i}" ${series[i] === pair[slot] ? 'selected' : ''}>${p.date.split('-').map(Number).reverse().join('.')}${p.text ? `, ${esc(p.text.slice(0, 24))}` : ''}</option>`).join('')}</select></label>`;
+  const choose = (slot) => `<label><span>${slot ? t`Später` : t`Früher`}</span><select data-pick="${slot}">${series.map((p, i) =>
+    `<option value="${i}" ${series[i] === pair[slot] ? 'selected' : ''}>${lang === 'de' ? p.date.split('-').map(Number).reverse().join('.') : shortDate.format(new Date(p.date))}${p.text ? `, ${esc(p.text.slice(0, 24))}` : ''}</option>`).join('')}</select></label>`;
   function drawPair() {
     const [a, b] = pair;
     const gap = span(a.date, b.date);
@@ -93,12 +95,12 @@ export function createViewer({ photos, title, date, esc, onEdit }) {
       <div class="panes ${mode}">${mode === 'side'
     ? `<div class="pane" data-pane="0">${picture(a, 0)}</div><div class="pane" data-pane="1">${picture(b, 1)}</div>`
     : `<div class="pane" data-pane="wipe">${picture(a, 0)}<div class="over">${picture(b, 1)}</div><i class="edge"></i></div>`}</div>
-      <footer>${mode === 'wipe' ? '<input type="range" min="0" max="100" value="50" data-wipe aria-label="Grenze zwischen früher und später">' : ''}
-      <p>${a.date === b.date ? 'Beide Fotos sind vom selben Tag.' : `Dazwischen: <b>${gap}</b>.`} ${mode === 'side' ? 'Ziehe beide Bilder auf denselben Ausschnitt.' : 'Links früher, rechts später.'}</p>
+      <footer>${mode === 'wipe' ? `<input type="range" min="0" max="100" value="50" data-wipe aria-label="${t`Grenze zwischen früher und später`}">` : ''}
+      <p>${a.date === b.date ? t`Beide Fotos sind vom selben Tag.` : t`Dazwischen: <b>${gap}</b>.`} ${mode === 'side' ? t`Ziehe beide Bilder auf denselben Ausschnitt.` : t`Links früher, rechts später.`}</p>
       <div class="picks">${choose(0)}${choose(1)}</div>
-      <div class="bar-btns"><button type="button" data-v="side" aria-pressed="${mode === 'side'}">Nebeneinander</button>
-        <button type="button" data-v="wipe" aria-pressed="${mode === 'wipe'}">Schieber</button>
-        <button type="button" data-v="single">Einzeln</button></div></footer>`;
+      <div class="bar-btns"><button type="button" data-v="side" aria-pressed="${mode === 'side'}">${t`Nebeneinander`}</button>
+        <button type="button" data-v="wipe" aria-pressed="${mode === 'wipe'}">${t`Schieber`}</button>
+        <button type="button" data-v="single">${t`Einzeln`}</button></div></footer>`;
     load(); paint(); wipe(50);
   }
   function wipe(percent) {

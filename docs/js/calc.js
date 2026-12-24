@@ -7,6 +7,7 @@
 //
 // Grundsatz Oceamo Duo: KH- und Ca-Lösung werden in GLEICHER Menge dosiert,
 // sonst droht auf Dauer eine Ionenverschiebung.
+import { lang, t } from './i18n.js';
 
 export const PARAMS = {
   kh: { name: 'KH', unit: 'dKH', digits: 1, step: 0.1, tol: 0.2, maxStep: 1, range: [6, 10] },
@@ -192,16 +193,20 @@ export function balance(entries, date) {
 
 export function setupWarnings(s) {
   const w = [];
-  if (!(s.volume >= 50 && s.volume <= 3000)) w.push('Beckenvolumen wirkt unplausibel (üblich 50–3000 L).');
-  if (!(s.khFactor >= 2 && s.khFactor <= 40)) w.push('KH-Faktor wirkt unplausibel (typisch 5–25).');
-  if (!(s.caFactor >= 2 && s.caFactor <= 40)) w.push('Ca-Faktor wirkt unplausibel (typisch 5–25).');
+  if (!(s.volume >= 50 && s.volume <= 3000)) w.push(t`Beckenvolumen wirkt unplausibel (üblich 50–3000 L).`);
+  if (!(s.khFactor >= 2 && s.khFactor <= 40)) w.push(t`KH-Faktor wirkt unplausibel (typisch 5–25).`);
+  if (!(s.caFactor >= 2 && s.caFactor <= 40)) w.push(t`Ca-Faktor wirkt unplausibel (typisch 5–25).`);
   return w;
 }
 
-/** '1.234,5' → 1234.5 | '7,5' → 7.5 | '7.5' → 7.5 | '' → NaN */
-export function parseNumber(v) {
+/**
+ * '1.234,5' → 1234.5 | '7,5' → 7.5 | '7.5' → 7.5 | '' → NaN
+ * Auf Englisch zusätzlich '1,234.5' → 1234.5 und '1,320' → 1320, aber '0,035' → 0.035.
+ */
+export function parseNumber(v, l = lang) {
   if (typeof v === 'number') return v;
   let s = String(v ?? '').trim();
-  if (s.includes(',')) s = s.replaceAll('.', '').replace(',', '.');
+  if (l === 'en' && /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replaceAll(',', '');
+  else if (s.includes(',')) s = s.replaceAll('.', '').replace(',', '.');
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN;
 }

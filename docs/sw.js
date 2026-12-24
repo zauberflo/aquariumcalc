@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v12';
-const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['app', 'calc', 'chart', 'exif', 'gas', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
+const CACHE = 'aquacalc-v13';
+const FILES = ['./', 'style.css', 'manifest.webmanifest', 'manifest.en.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
+  'icons/icon-512.png', ...['app', 'calc', 'chart', 'en', 'exif', 'gas', 'i18n', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'species.en', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -38,9 +38,10 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   if (e.notification) return; // iOS ab 18.4 zeigt sie selbst an
   let n = {};
+  const german = /^de/i.test(self.navigator.language);
   try { n = e.data.json().notification ?? {}; } catch { /* unlesbar: allgemein melden, iOS verlangt immer eine Anzeige */ }
   e.waitUntil(self.registration.showNotification(n.title || 'AquaCalc', {
-    body: n.body || 'Eine Aufgabe ist fällig.', lang: 'de', icon: 'icons/icon-192.png', data: { url: n.navigate },
+    body: n.body || (german ? 'Eine Aufgabe ist fällig.' : 'A task is due.'), lang: n.lang || (german ? 'de' : 'en'), icon: 'icons/icon-192.png', data: { url: n.navigate },
   }));
 });
 self.addEventListener('notificationclick', (e) => {

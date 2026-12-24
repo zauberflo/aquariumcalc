@@ -4,9 +4,10 @@
 import { isIsoDate } from './calc.js';
 import { parseCsv } from './legacy.js';
 import { EXTRA, rangeOf } from './reef.js';
+import { t, tr } from './i18n.js';
 
 // [Name, Symbol, Einheit, von, bis, weitere Schreibweisen]; Bereiche sind übliche Richtwerte bei 35 PSU
-const E = (name, sym, unit, lo, hi, ...also) => ({ name, sym, unit, range: [lo, hi], words: [name, ...also] });
+const E = (name, sym, unit, lo, hi, ...also) => ({ name: tr(name), sym, unit, range: [lo, hi], words: [name, ...also] });
 export const ELEMENTS = {
   sal: E('Salinität', '', 'PSU', 34, 36, 'Salinity'),
   kh: E('Karbonathärte', 'KH', 'dKH', 6.5, 8.5, 'Alkalinität', 'Alkalinity', 'Carbonate hardness'),
@@ -59,11 +60,11 @@ export const ELEMENTS = {
 };
 export const KEYS = Object.keys(ELEMENTS);
 export const GROUPS = [
-  ['Grundwerte', ['sal', 'kh']],
-  ['Mengenelemente', ['ca', 'mg', 'k', 'na', 'cl', 's', 'so4', 'sr', 'b', 'br', 'f']],
-  ['Nährstoffe', ['no3', 'no2', 'po4', 'p', 'si']],
-  ['Spurenelemente', ['i', 'li', 'ba', 'mo', 'v', 'zn', 'ni', 'mn', 'fe', 'cu', 'co', 'cr', 'se', 'rb', 'sc']],
-  ['Mögliche Schadstoffe', ['al', 'as', 'sb', 'sn', 'pb', 'cd', 'hg', 'ag', 'be', 'bi', 'la', 'ti', 'tl', 'w', 'zr']],
+  [t`Grundwerte`, ['sal', 'kh']],
+  [t`Mengenelemente`, ['ca', 'mg', 'k', 'na', 'cl', 's', 'so4', 'sr', 'b', 'br', 'f']],
+  [t`Nährstoffe`, ['no3', 'no2', 'po4', 'p', 'si']],
+  [t`Spurenelemente`, ['i', 'li', 'ba', 'mo', 'v', 'zn', 'ni', 'mn', 'fe', 'cu', 'co', 'cr', 'se', 'rb', 'sc']],
+  [t`Mögliche Schadstoffe`, ['al', 'as', 'sb', 'sn', 'pb', 'cd', 'hg', 'ag', 'be', 'bi', 'la', 'ti', 'tl', 'w', 'zr']],
 ];
 export const icpRange = (key, s) => (EXTRA[key] && EXTRA[key].unit === ELEMENTS[key].unit ? rangeOf(key, s) : ELEMENTS[key].range);
 

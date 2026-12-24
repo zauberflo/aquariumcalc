@@ -205,7 +205,7 @@ function remind(d, test) {
     if (!d || !/^[\w-]{8,64}$/.test(d.id)) return { ok: false, error: 'remind', detail: 'id' };
     if (d.off) { dropDevice(d.id); return { ok: true }; }
     var next = JSON.stringify({ id: d.id, endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, pub: d.pub, priv: d.priv,
-      hour: d.hour, tz: d.tz, url: d.url });
+      hour: d.hour, tz: d.tz, url: d.url, lang: d.lang });
     var raw = props().getProperty('push:' + d.id), old = raw ? JSON.parse(raw) : {};
     if (raw !== next || test) ensureTrigger();
     if (raw !== next) {
@@ -217,7 +217,7 @@ function remind(d, test) {
       }
     }
     if (!test) return { ok: true };
-    var status = push(d, { title: 'AquaCalc', body: 'Mitteilungen kommen auf diesem Gerät an.' });
+    var status = push(d, { title: 'AquaCalc', body: d.lang === 'en' ? 'Notifications work on this device.' : 'Mitteilungen kommen auf diesem Gerät an.' });
     return status < 300 ? { ok: true } : { ok: false, error: 'push', detail: String(status) };
   } catch (err) { return { ok: false, error: 'remind', detail: String(err) }; }
 }
@@ -236,7 +236,7 @@ function erinnern() {
         if (!tasks) { tasks = readTasks(); name = tankName(); }
         var due = tasks.filter(function (t) { return t.date <= today; });
         if (due.length) {
-          var status = push(d, message(due, today, name));
+          var status = push(d, message(due, today, name, d.lang === 'en'));
           if (status === 404 || status === 410) { dropDevice(d.id); return; }
           if (status >= 300) { Logger.log('Mitteilung abgelehnt: ' + status); return; } // nächste Stunde erneut
         }
@@ -252,7 +252,7 @@ function readTasks() {
   }).map(function (r) {
     var text = '';
     try { text = String(JSON.parse(r[2]).text || ''); } catch (err) { /* unlesbar: ohne Text melden */ }
-    return { text: text || 'Aufgabe', date: String(r[3]) };
+    return { text: text, date: String(r[3]) };
   }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 }
 
@@ -261,19 +261,22 @@ function tankName() {
   try { return String(JSON.parse(sh.getRange(1, 1).getValue()).name || ''); } catch (err) { return ''; }
 }
 
-function message(due, today, name) {
+function message(due, today, name, en) {
+  var texts = due.map(function (t) { return t.text || (en ? 'Task' : 'Aufgabe'); });
   var tail = name ? ' · ' + name : '';
   if (due.length > 1) {
-    var list = due.map(function (t) { return t.text; }).join(', ');
-    return { title: due.length + ' Aufgaben fällig', body: (list.length > 200 ? list.slice(0, 199) + '…' : list) + tail };
+    var list = texts.join(', ');
+    return { title: due.length + (en ? ' tasks due' : ' Aufgaben fällig'), body: (list.length > 200 ? list.slice(0, 199) + '…' : list) + tail };
   }
   var days = Math.round((new Date(today + 'T00:00:00Z') - new Date(due[0].date + 'T00:00:00Z')) / 864e5);
-  return { title: due[0].text, body: (days < 1 ? 'Heute fällig' : days === 1 ? 'Seit gestern fällig' : 'Seit ' + days + ' Tagen fällig') + tail };
+  var since = en ? (days < 1 ? 'Due today' : days === 1 ? 'Due since yesterday' : days + ' days overdue')
+    : (days < 1 ? 'Heute fällig' : days === 1 ? 'Seit gestern fällig' : 'Seit ' + days + ' Tagen fällig');
+  return { title: texts[0], body: since + tail };
 }
 
 /** Verschickt eine Mitteilung und liefert den HTTP-Status. Das Format versteht iOS auch ohne Service Worker. */
 function push(d, note) {
-  var text = JSON.stringify({ web_push: 8030, notification: { title: note.title, body: note.body, lang: 'de', navigate: d.url } });
+  var text = JSON.stringify({ web_push: 8030, notification: { title: note.title, body: note.body, lang: d.lang === 'en' ? 'en' : 'de', navigate: d.url } });
   var res = UrlFetchApp.fetch(d.endpoint, {
     method: 'post', contentType: 'application/octet-stream', muteHttpExceptions: true,
     headers: { TTL: '43200', Urgency: 'high', 'Content-Encoding': 'aes128gcm', Authorization: 'vapid t=' + jwt(d) + ', k=' + d.pub },

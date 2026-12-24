@@ -1,5 +1,6 @@
 // Gezeichnete Bilder einer wachsenden Koralle, nur für die Demo.
 import { addDays } from './calc.js';
+import { t } from './i18n.js';
 
 function coral(size) {
   const c = document.createElement('canvas');
@@ -28,6 +29,6 @@ function coral(size) {
 }
 
 export async function addDemoPhotos(photos, owner, today) {
-  const steps = [[190, 0.45, 'Frisch eingesetzt'], [120, 0.62, ''], [60, 0.8, ''], [6, 1, 'Neue Spitzen']];
+  const steps = [[190, 0.45, t`Frisch eingesetzt`], [120, 0.62, ''], [60, 0.8, ''], [6, 1, t`Neue Spitzen`]];
   for (const [back, size, text] of steps) await photos.add(await coral(size), { owner, date: addDays(today, -back), text });
 }
