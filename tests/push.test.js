@@ -119,3 +119,15 @@ test('Fehlt die Freigabe für Mitteilungen, läuft der Abgleich trotzdem', async
   const res = await sync(g, [task('r:1', '2026-12-23', 'Filter')], device().reg);
   assert.deepEqual([res.entries.length, res.remind.ok, res.remind.error], [1, false, 'remind']);
 });
+
+test('Mitteilungen kommen in der Sprache des Geräts', async () => {
+  const g = fakeGoogle('k');
+  const [de, en] = [device('geraet-de'), device('geraet-en', { lang: 'en' })];
+  g.now = '2026-12-23T07:30:00Z';
+  await sync(g, [task('r:1', '2026-12-20', 'Filter')], de.reg);
+  await sync(g, [], en.reg);
+  g.now = '2026-12-23T08:10:00Z';
+  g.ctx.erinnern();
+  const notes = g.pushes.map((p) => (p.url === de.reg.endpoint ? de : en).open(p.payload));
+  assert.deepEqual(notes.map((n) => [n.lang, n.body]), [['de', 'Seit 3 Tagen fällig · Riff'], ['en', '3 days overdue · Riff']]);
+});

@@ -4,6 +4,7 @@
 import { isIsoDate } from './calc.js';
 import { EXTRA_KEYS, METERS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
+import { t } from './i18n.js';
 
 const KEY = 'aquacalc.v1';
 
@@ -27,7 +28,7 @@ const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= 
 //   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
 //   i = ICP       {date: Probenahme, value: Zahl der Werte, data:{lab, values}}, Einheiten siehe icp.js
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-export const GROUPS = { fish: 'Fische', coral: 'Korallen', other: 'Wirbellose und andere' };
+export const GROUPS = { fish: t`Fische`, coral: t`Korallen`, other: t`Wirbellose und andere` };
 const DOCS = {
   n: (d) => ({ kind: d.kind === 'ww' ? 'ww' : 'note', text: text(d.text, 500) }),
   a: (d) => ({ name: text(d.name, 80), art: text(d.art, 60), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),

@@ -126,6 +126,8 @@ details[open] summary::after { transform: rotate(90deg); }
 .log button { width: 100%; min-height: 52px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left;
   display: grid; grid-template-columns: 3.4em 1fr auto; align-items: center; gap: 8px; padding: 6px 0; }
 .log b { font-variant-numeric: tabular-nums; }
+.log button > .num { white-space: nowrap; }
+:lang(en) > body .log:not(.plain) button { grid-template-columns: 4em 1fr auto; } /* „30 Sept“ */
 .log.plain button { grid-template-columns: 1fr; }
 .log.plain button > span > .small { display: block; }
 .log.plain h3, .card h3 { font-size: .875rem; color: var(--muted); }

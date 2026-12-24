@@ -1,6 +1,8 @@
 // Übernahme der Daten aus der alten Streamlit-App (Google-Sheet-Tabs KH, CA, Setup
 // bzw. deren CSV-Export). Die Tabs bleiben unverändert.
-import { daysBetween, isIsoDate, measurements, parseNumber } from './calc.js';
+import { daysBetween, isIsoDate, measurements, parseNumber as parse } from './calc.js';
+
+const parseNumber = (v) => parse(v, 'de'); // die alten Tabellen sind immer deutsch
 
 export function parseCsv(text) {
   const src = text.replace(/^\uFEFF/, '');
