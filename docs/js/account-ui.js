@@ -9,7 +9,7 @@ import { lang, locale, t } from './i18n.js';
 export const privacyPage = lang === 'en' ? 'privacy.html' : 'datenschutz.html';
 
 /**
- * app: { openSheet, toast, esc, render, sheet, tanks, photos, photosReady, applied(), removed(id) }
+ * app: { openSheet, toast, esc, render, sheet, tanks, photos, photosReady, applied(), removed(id), synced() }
  * Fehlt die Einrichtung (firebase-config.js), bleiben alle Karten leer und alle Aufrufe ohne Wirkung.
  */
 export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, driveClientId = config.driveClientId } = {}) {
@@ -21,8 +21,8 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
   const cloud = server && createCloud({ server, tanks, hooks: {
     changed: () => { app.applied(); driveSoon(); },
     removed: app.removed,
-    status: () => { const p = $('#acc-state'); if (p) p.textContent = vaultText(); render(); },
-    closed: () => { toast(t`Dein Profil wurde gelöscht. Deine Aquarien bleiben auf diesem Gerät.`); render(); },
+    status: () => { const p = $('#acc-state'); if (p) p.textContent = vaultText(); render(); app.synced(); },
+    closed: () => { app.synced(); toast(t`Dein Profil wurde gelöscht. Deine Aquarien bleiben auf diesem Gerät.`); render(); },
   } });
   const drive = driveClientId ? createDrive({ clientId: driveClientId }) : null;
 
@@ -335,6 +335,10 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
         <p class="muted small">${t`Den Zugriff selbst entziehst du AquaCalc in deinem Google-Konto unter Sicherheit.`}</p><button class="btn">${t`Trennen`}</button>`, () => { drive.disconnect(); driveError = ''; render(); }),
     },
     get driveOn() { return !!drive?.connected; },
+    /** Schlüssel des Profils oder null */
+    get secret() { return cloud?.state.vault?.secret ?? null; },
+    /** Ohne Profil ist dieses Gerät immer auf dem Stand. */
+    get current() { return !cloud?.state.vault || cloud.current; },
     get signedIn() { return !!cloud?.state.vault; },
     /** Nach jeder Änderung an Einträgen, Einstellungen oder Fotos */
     soon() { cloud?.soon(); driveSoon(); },

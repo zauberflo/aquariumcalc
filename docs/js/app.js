@@ -43,7 +43,7 @@ function ago(iso) {
 const demo = globalThis.AQUACALC_DEMO || new URLSearchParams(location.search).has('demo');
 const tanks = createTanks(demo ? { storage: demoStorage() } : {});
 // Tipp auf eine Mitteilung: gleich das gemeinte Aquarium zeigen
-const wanted = (url) => { const id = new URL(url).searchParams.get('aquarium'); return tanks.list.some((t) => t.id === id) ? id : null; };
+const wanted = (url) => { const id = new URL(url).searchParams.get('aquarium'); return tanks.list.find((t) => t.uid === id || t.id === id)?.id ?? null; };
 if (new URLSearchParams(location.search).has('aquarium')) {
   try { if (wanted(location.href)) tanks.open(wanted(location.href)); } catch { /* voller Speicher: bisheriges Aquarium zeigen */ }
   history.replaceState(null, '', location.pathname);
@@ -62,7 +62,7 @@ let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
 let icpAll = false;
 const syncStates = new WeakMap(); // je Aquarium
-const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null, photosLeft: 0, photoError: '', oldScript: false, canRemind: null, remindError: '' };
+const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null, photosLeft: 0, photoError: '', oldScript: false };
 const brand = (p) => (p === 'kh' ? store.settings.khBrand : store.settings.caBrand);
 
 function demoStorage() {
@@ -266,12 +266,11 @@ function taskRow(e) {
     <span class="small ${e.left <= 0 ? 'off' : 'muted'}">${when}</span></span></button><button class="btn soft" data-act="done" data-id="${esc(e.id)}" aria-label="${t`${esc(e.data.text)} erledigt`}">${t`Erledigt`}</button></li>`;
 }
 // --- Mitteilungen ---
-const remindOn = () => Push.isOn() && !Push.isBlocked() && !!store.sync?.url;
 function remindNote() {
-  const st = syncState();
-  if (!remindOn()) return `<p class="muted small">${t`Fällige Aufgaben stehen unter „Heute“. Auf Wunsch bekommst du dazu eine Mitteilung, auch wenn die App geschlossen ist.`}</p>`;
-  if (st.canRemind === false) return `<div class="note warn"><b>${t`Für dieses Aquarium kommen noch keine Mitteilungen.`}</b> ${t`Das Skript im Sheet ist eine ältere Fassung.`}</div>`;
-  if (st.remindError) return `<div class="note warn"><b>${t`Mitteilungen sind gestört.`}</b> ${esc(st.remindError)}</div>`;
+  const off = `<p class="muted small">${t`Fällige Aufgaben stehen unter „Heute“. Auf Wunsch bekommst du dazu eine Mitteilung, auch wenn die App geschlossen ist.`}</p>`;
+  if (Push.isOld()) return `<div class="note"><b>${t`Mitteilungen gehen jetzt ohne Google Sheet.`}</b> ${t`Tippe auf „Mitteilungen“ und schalte sie dafür einmal neu ein.`}</div>`;
+  if (!Push.isOn() || Push.isBlocked()) return off;
+  if (Push.trouble() === 'error') return `<div class="note warn"><b>${t`Mitteilungen sind gestört.`}</b> ${t`AquaCalc versucht es beim nächsten Öffnen wieder.`}</div>`;
   return `<p class="muted small">${t`Mitteilungen auf diesem Gerät: täglich ab ${Push.hour()} Uhr, solange etwas fällig ist.`}</p>`;
 }
 function openRemind() {
@@ -282,50 +281,43 @@ function openRemind() {
     return;
   }
   if (Push.support() === 'none') { openSheet(title, `<p>${t`Dieser Browser kann keine Mitteilungen empfangen.`}</p>`); return; }
-  if (!store.sync?.url) {
-    openSheet(title, `<p>${t`Die Mitteilungen verschickt das Skript in deinem Google Sheet, denn die geschlossene App kann das nicht selbst. Richte dafür zuerst den Abgleich ein.`}</p><button type="button" class="btn" data-act="connect">${t`Abgleich einrichten`}</button>`);
-    return;
-  }
-  if (syncState().canRemind === false) { openRenew(); return; }
   if (Push.isBlocked()) {
     openSheet(title, `<p>${t`Mitteilungen sind für AquaCalc nicht erlaubt. Am iPhone änderst du das unter <b>Einstellungen → Mitteilungen → AquaCalc</b>, am Computer in den Einstellungen des Browsers.`}</p>`);
     return;
   }
   const on = Push.isOn();
-  openSheet(title, `<p>${t`Ist etwas fällig, meldet sich AquaCalc auf diesem Gerät einmal am Tag, bis du die Aufgabe erledigt hast. Das gilt für alle Aquarien mit Abgleich.`}</p>
+  openSheet(title, `<p>${t`Ist etwas fällig, meldet sich AquaCalc auf diesem Gerät einmal am Tag, bis du die Aufgabe erledigt hast. Das gilt für alle deine Aquarien.`}</p>
     <label class="field"><span>${t`Ab wann am Tag`}</span><select name="hour">${Array.from({ length: 17 }, (_, i) => i + 6).map((h) => `<option value="${h}"${h === Push.hour() ? ' selected' : ''}>${t`${h} Uhr`}</option>`).join('')}</select></label>
-    <p class="muted small">${t`Google prüft stündlich, die Mitteilung kommt also innerhalb der Stunde danach.`}</p>
+    ${account.signedIn ? '' : `<p class="muted small">${t`Mit einem Profil gilt „Erledigt“ auch für die Mitteilungen auf deinen anderen Geräten.`}</p>`}
+    <p class="muted small">${t`Dein Gerät verschlüsselt die Mitteilungen und gibt sie an einen Dienst bei Cloudflare, der sie zur richtigen Zeit verschickt. Er sieht nur Empfangsadresse und Uhrzeiten, keine Aufgaben.`} <a href="${privacyPage}">${t`Datenschutz`}</a></p>
     <button class="btn">${on ? t`Speichern und testen` : t`Einschalten`}</button>${on ? `<button type="button" class="btn danger" data-act="remindoff">${t`Ausschalten`}</button>` : ''}`, (f) => {
-    const s = store;
     const btn = $('form .btn:not([type=button])', sheet);
     btn.disabled = true;
-    (async () => {
-      try {
-        await Push.enable(Number(f.elements.hour.value));
-        await Sync.call(s.sync, { action: 'remind', remind: Push.payload(tankOf(s).id), test: true });
-        syncStates.set(s, { ...syncState(s), canRemind: true, remindError: '' });
-        tanks.list.forEach((t) => queueSync(100, t.store)); // meldet das Gerät auch bei den anderen Sheets an
-        if (sheet.contains(f)) sheet.close();
-        toast(t`Eingeschaltet, eine Testmitteilung ist unterwegs.`);
-      } catch (err) {
-        if (err.code === 'action') syncStates.set(s, { ...syncState(s), canRemind: false });
-        if (sheet.contains(f)) { $('.error', f).textContent = err.message; btn.disabled = false; } else toast(err.message);
-      }
+    Push.enable(Number(f.elements.hour.value)).then(() => {
+      if (sheet.contains(f)) sheet.close();
+      toast(t`Eingeschaltet, eine Testmitteilung ist unterwegs.`);
+    }, (err) => {
+      if (sheet.contains(f)) { $('.error', f).textContent = err.message; btn.disabled = false; } else toast(err.message);
+    }).finally(() => {
+      tanks.list.forEach((x) => queueSync(100, x.store)); // meldet das Gerät beim Skript im Sheet ab
       render();
-    })();
+    });
     return t`Wird eingeschaltet …`;
   });
 }
 async function remindOff() {
   sheet.close();
   await Push.disable();
-  tanks.list.forEach((t) => queueSync(100, t.store));
+  tanks.list.forEach((x) => queueSync(100, x.store));
   render();
   toast(t`Mitteilungen sind aus.`);
 }
-/** Vor dem Trennen oder Löschen: Das Sheet soll dieses Gerät nicht weiter erinnern. */
+const openTasks = () => tanks.list.flatMap(({ uid, store: s }) => s.entries.filter((e) => e.type === 'r')
+  .map((e) => ({ uid, name: s.settings.name, text: e.data.text, date: e.date })));
+/** Vor dem Trennen oder Löschen: An dieses Aquarium soll niemand mehr erinnern, auch nicht eine frühere Fassung des Skripts. */
 function forgetRemind(s) {
-  const remind = Push.offPayload();
+  Push.soon();
+  const remind = Push.sheetOff(true);
   if (s.sync?.url && remind && !demo) Sync.call(s.sync, { action: 'remind', remind }).catch(() => {});
 }
 // --- ICP-Analysen ---
@@ -662,7 +654,7 @@ function photoSyncNote() {
     return `<div class="note"><b>${t`Fotos werden noch nicht abgeglichen.`}</b> ${t`Das Skript in deinem Sheet ist eine ältere Fassung.`}</div>
       <div><button class="btn soft" data-act="renew">${t`Skript erneuern`}</button></div>`;
   }
-  return `${st.canRemind === false ? `<div class="note"><b>${t`Neue Fassung des Skripts.`}</b> ${t`Sie kann an fällige Aufgaben erinnern.`}</div><div><button class="btn soft" data-act="renew">${t`Skript erneuern`}</button></div>` : ''}<p class="muted small" id="photosync" role="status">${photoSyncText(st)}</p>
+  return `<p class="muted small" id="photosync" role="status">${photoSyncText(st)}</p>
     ${st.photoError ? `<div class="note warn"><b>${t`Fotos nicht vollständig abgeglichen.`}</b> ${esc(st.photoError)}</div>` : ''}`;
 }
 const photoSyncText = (st) => (st.photosLeft ? t`Fotos werden übertragen, noch ${st.photosLeft}. Lass die App so lange offen.` : t`Fotos liegen in deinem Google Drive.`);
@@ -675,25 +667,21 @@ function queueSync(ms = 1500, s = store) {
 }
 const tankOf = (s) => tanks.list.find((t) => t.store === s);
 const linked = (s, conf) => s.sync?.url === conf.url && !!tankOf(s);
-const remindKey = (s) => `${syncState(s).canRemind}|${syncState(s).remindError}`;
 async function runSync(s = store) {
   const conf = s.sync;
   if (!conf?.url || demo) return;
   try { await photosReady; } catch { /* ohne Datenbank gleichen sich nur die Einträge ab */ }
   if (syncState(s).busy) { queueSync(1500, s); return; }
-  const before = remindKey(s);
   syncStates.set(s, { ...syncState(s), busy: true });
   renderSync();
   try {
-    const res = await Sync.call(conf, { action: 'sync', ...s.payload(), photos: photos.payload(tankOf(s)?.id), remind: Push.payload(tankOf(s)?.id) });
+    const res = await Sync.call(conf, { action: 'sync', ...s.payload(), photos: photos.payload(tankOf(s)?.id), remind: Push.sheetOff() });
     // Inzwischen getrennt oder gelöscht: nichts mehr schreiben
     if (linked(s, conf)) {
       s.merge(res, 'sync');
       transferPhotos(s, conf, res.photos);
     }
-    syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos),
-      canRemind: res.version >= 2, remindError: res.remind?.ok === false ? Sync.ERRORS[res.remind.error] ?? t`Fehler im Skript.` : '' });
-    if (s === store && (view === 'tank' || view === 'more') && before !== remindKey(s)) render();
+    syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos) });
   } catch (err) {
     syncStates.set(s, { ...syncState(s), busy: false, error: err.message });
   }
@@ -1254,9 +1242,9 @@ function openConnect() {
     return t`Verbindung wird geprüft …`;
   });
 }
-const DRIVE_NOTE = `<div class="note">${t`<b>Zugriff auf Google Drive.</b> Google fragt nach Zugriff auf dein ganzes Drive, kleiner lässt er sich hier nicht einstellen. Das Skript legt nur einen Ordner für deine Fotos an und nutzt nur Dateien, die es selbst erstellt hat. Warnt Google vor einer nicht überprüften App: Das ist dein eigenes Skript. Über <b>Erweitert</b> geht es weiter. Für die Mitteilungen fragt Google außerdem, ob das Skript andere Dienste ansprechen und ohne dich laufen darf.`}</div>`;
+const DRIVE_NOTE = `<div class="note">${t`<b>Zugriff auf Google Drive.</b> Google fragt nach Zugriff auf dein ganzes Drive, kleiner lässt er sich hier nicht einstellen. Das Skript legt nur einen Ordner für deine Fotos an und nutzt nur Dateien, die es selbst erstellt hat. Warnt Google vor einer nicht überprüften App: Das ist dein eigenes Skript. Über <b>Erweitert</b> geht es weiter.`}</div>`;
 function openRenew() {
-  openSheet(t`Skript erneuern`, `<p>${t`Danach gleichen sich Fotos ab, und fällige Aufgaben können eine Mitteilung auslösen. Deine Daten und die Adresse bleiben, andere Geräte musst du nicht neu verbinden.`}</p>
+  openSheet(t`Skript erneuern`, `<p>${t`Danach gleichen sich auch die Fotos ab. Deine Daten und die Adresse bleiben, andere Geräte musst du nicht neu verbinden.`}</p>
     <ol class="steps">
       <li>${t`Dein Sheet am Computer öffnen, dann <b>Erweiterungen → Apps Script</b>.`}</li>
       <li>${t`Den ganzen Code durch dieses Skript ersetzen und speichern.`}<br>
@@ -1286,7 +1274,7 @@ async function checkScript(s, conf, f) {
     if (!(res.version >= 2)) error = t`Unter der Adresse, die auf …${scriptTail(conf.url)} endet, antwortet noch die ältere Fassung. Prüfe unter „Bereitstellungen verwalten“, ob genau diese Adresse die neue Version hat.`;
     else if (tankOf(s)) {
       if (conf.url !== s.sync?.url) s.setSync(conf);
-      syncStates.set(s, { ...syncState(s), error: '', oldScript: false, canRemind: true });
+      syncStates.set(s, { ...syncState(s), error: '', oldScript: false });
       queueSync(100, s);
     }
   } catch (err) { error = err.message; }
@@ -1522,6 +1510,8 @@ function effect() {
 const account = createAccountUi({
   openSheet, toast, esc, render, sheet, tanks, photos, photosReady,
   applied() { tanks.list.forEach((x) => watch(x.store)); render(); },
+  /** Der Abgleich über das Profil ist durch oder das Profil hat sich geändert. */
+  synced: () => Push.soon(100),
   /** Ein Aquarium wurde auf einem anderen Gerät gelöscht. */
   removed(id) {
     const shown = id === tanks.active;
@@ -1532,6 +1522,8 @@ const account = createAccountUi({
   },
 }, demo ? { firebaseConfig: null, driveClientId: null } : undefined);
 Object.assign(actions, account.actions);
+Push.setup({ tasks: openTasks, secret: () => account.secret, ready: () => account.current && !demo,
+  status: () => { if (view === 'tank' && !sheet.open) render(); } });
 
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act],[data-view]');
@@ -1624,13 +1616,14 @@ function watch(s) {
     // Was über das Profil kommt, soll auch ins Google Sheet, und umgekehrt
     if (source === 'local' || source === 'cloud') queueSync(1500, s);
     else account.soon();
+    Push.soon();
   });
 }
 tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); account.refresh(); } else account.flush();
+  if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); account.refresh(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
 });
-addEventListener('online', () => { queueSync(100); account.refresh(); });
+addEventListener('online', () => { queueSync(100); account.refresh(); if (!account.signedIn) Push.soon(); });
 // iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
 // dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
 const probe = document.createElement('div');
@@ -1670,5 +1663,6 @@ if (!demo) {
     go('today');
   });
   account.start();
-  Push.refresh().finally(() => queueSync(100));
+  Push.soon(100);
+  queueSync(100);
 }
