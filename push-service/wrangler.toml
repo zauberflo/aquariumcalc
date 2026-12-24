@@ -16,7 +16,7 @@ CONTACT = "https://zauberflo.github.io/aquariumcalc/"
 [[d1_databases]]
 binding = "DB"
 database_name = "aquacalc-push"
-database_id = "HIER-DIE-ID-EINTRAGEN"
+database_id = "9c8eb917-b651-4289-8a7d-5f9752ae5841"
 
 # Keine Protokolle: Sie enthielten IP-Adressen
 [observability]
