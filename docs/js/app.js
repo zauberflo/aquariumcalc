@@ -36,7 +36,8 @@ const dateFull = dfmt({ day: 'numeric', month: 'long', year: 'numeric' });
 const monthName = dfmt({ month: 'long', year: 'numeric' });
 function ago(iso) {
   const d = C.daysBetween(iso, C.today());
-  return d === 0 ? t`heute` : d === 1 ? t`gestern` : t`vor ${d} Tagen`;
+  // Unter 0: auf einem Gerät eingetragen, das schon einen Tag weiter ist
+  return d <= 0 ? t`heute` : d === 1 ? t`gestern` : t`vor ${d} Tagen`;
 }
 
 // --- Zustand ----------------------------------------------------------
