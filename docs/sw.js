@@ -1,5 +1,5 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v14';
+const CACHE = 'aquacalc-v15';
 const FILES = ['./', 'style.css', 'datenschutz.html', 'privacy.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
   'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'drive', 'en', 'exif', 'firebase-config', 'gas', 'i18n', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'species.en', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
 
