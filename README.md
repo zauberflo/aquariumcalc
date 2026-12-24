@@ -28,6 +28,12 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
 | `docs/js/push.js` | Mitteilungen: Anmeldung dieses Geräts beim Mitteilungsdienst |
 | `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
+| `docs/js/account.js`, `cloud.js`, `crypt.js` | Profil über Firebase, verschlüsselte Sicherung und Abgleich aller Aquarien |
+| `docs/js/drive.js` | Fotos im eigenen Google Drive |
+| `docs/js/account-ui.js` | Oberfläche zu Profil und Google Drive |
+| `docs/js/firebase-config.js` | Zugangsdaten für beides, `null` blendet die Funktion aus |
+| `docs/datenschutz.html`, `privacy.html` | Datenschutzerklärung |
+| `firestore.rules` | Zugriffsregeln der Datenbank |
 | `docs/js/app.js`, `chart.js` | Oberfläche |
 
 Neue Dateien müssen in die Liste in `docs/sw.js`, sonst fehlen sie offline.
@@ -63,3 +69,33 @@ stehen beide in `gas.js`. Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildsch
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
 damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.
+
+## Profile einrichten (Firebase)
+
+Der kostenlose Spark-Tarif genügt, eine Zahlungsart ist nicht nötig.
+
+1. Auf [console.firebase.google.com](https://console.firebase.google.com) ein eigenes Projekt für AquaCalc anlegen, ohne Google Analytics.
+2. **Firestore Database** anlegen: Standard-Edition, Standort `europe-west3` (Frankfurt), Produktionsmodus. Der Standort lässt sich später nicht ändern.
+3. Im Reiter **Regeln** den Inhalt von `firestore.rules` einfügen und veröffentlichen.
+4. **Authentication** starten und die Anmeldemethode **E-Mail-Adresse/Passwort** aktivieren (ohne E-Mail-Link).
+5. In den Projekteinstellungen unter **Meine Apps** eine Web-App registrieren (ohne Hosting) und `apiKey`, `projectId` und `appId` in `docs/js/firebase-config.js` eintragen.
+
+Je Aquarium liegt ein verschlüsselter Datensatz unter `vaults/<Kennung>/tanks`. Der Schlüssel steht in `profiles/<uid>`, damit
+„Passwort vergessen“ funktioniert. Wer das Firebase-Projekt verwaltet, kann die Sicherungen deshalb technisch lesen. So steht es auch in der Datenschutzerklärung.
+Fotos sind nicht dabei. Ein bestehender Abgleich mit einem Google Sheet läuft daneben weiter.
+
+## Google Drive für Fotos einrichten
+
+1. In der [Google Cloud Console](https://console.cloud.google.com) dasselbe Projekt wählen und die **Google Drive API** aktivieren.
+2. Unter **Google Auth Platform** Name, Support-E-Mail und Zielgruppe **Extern** eintragen, dazu die Adresse der App und der Datenschutzerklärung. Als Bereich nur `…/auth/drive.file` wählen.
+3. Einen **Client** vom Typ Webanwendung anlegen, autorisierte Weiterleitungs-URI: `https://zauberflo.github.io/aquariumcalc/docs/`.
+4. Die App veröffentlichen, sonst können sich nur eingetragene Testnutzer verbinden.
+5. Die Client-ID in `docs/js/firebase-config.js` als `driveClientId` eintragen.
+
+Ohne eigenen Server gibt Google den Zugang nur für etwa eine Stunde. Danach braucht es einen Tipp in der App.
+Google rät von diesem Weg ab und empfiehlt den Code-Ablauf, der aber einen Server mit einem Geheimnis voraussetzt.
+
+## Emulatoren
+
+`npx firebase-tools@14 emulators:start --project demo-aqua` startet Firestore und Anmeldung lokal (`firebase.json`). Dazu in `firebase-config.js` vorübergehend
+`{ apiKey: 'x', projectId: 'demo-aqua', emulator: 8181, authEmulator: 9099 }` eintragen und beide Ports in der CSP von `docs/index.html` erlauben.

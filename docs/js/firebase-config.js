@@ -1,0 +1,12 @@
+// Zugangsdaten für Profile (Firebase) und Fotos in Google Drive. Beides sind keine Geheimnisse: Den Schutz
+// übernehmen firestore.rules, die Verschlüsselung und die bei Google eingetragenen Adressen.
+// Solange ein Wert `null` ist, zeigt die App die zugehörige Funktion nicht an. Einrichtung: siehe README.
+
+/** { apiKey, projectId, appId } der Web-App aus der Firebase-Konsole */
+export const firebaseConfig = {
+  apiKey: 'AIzaSyBmgdxaJrpFKOxCkyS_2IA1YPMTSmGOb8A',
+  projectId: 'aquacalc-5b2ad',
+  appId: '1:542424932515:web:0eddd265bc3a745d3b9f16',
+};
+/** OAuth-Client-ID vom Typ „Webanwendung“, endet auf .apps.googleusercontent.com */
+export const driveClientId = null;

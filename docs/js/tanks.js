@@ -100,6 +100,21 @@ export function createTanks({ storage = globalThis.localStorage } = {}) {
         return { part, target };
       });
     },
+    /** Übernimmt ein über das Profil gesichertes Aquarium in das genannte (id) oder in ein neues (null).
+        Danach trägt es überall dieselbe uid. */
+    receive(uid, data, id) {
+      const fresh = !id;
+      if (fresh) id = crypto.randomUUID().slice(0, 8);
+      try {
+        storeOf(id).merge(data, 'cloud');
+        if (fresh) save({ ...index, list: [...index.list, { id, uid }] });
+        else if (index.list.find((t) => t.id === id)?.uid !== uid) save({ ...index, list: index.list.map((t) => (t.id === id ? { ...t, uid } : t)) });
+      } catch (err) {
+        if (fresh) { stores.delete(id); storage?.removeItem(keyOf(id)); }
+        throw err;
+      }
+      return id;
+    },
     /** Liest einen Teil ein. Liefert Kennung und Zahl geänderter Einträge. Bei Übernahmen zählt skipped
         ausgelassene KH- und Calciumwerte; waiting heißt, es gibt noch keine eigenen zum Abgleichen. */
     restore(part, target) {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Datenschutz – AquaCalc</title>
+<meta name="theme-color" content="#e8f0f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#061a26" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="doc">
+<main>
+<p class="btns"><a class="btn soft" href="./">Zurück zu AquaCalc</a> <a class="btn soft" href="privacy.html" lang="en" hreflang="en">English</a></p>
+<h1>Datenschutz</h1>
+<p>AquaCalc hat keine Werbung, keine Statistik und keine Cookies. Diese Seite erklärt, welche Daten wo liegen und wer sie sehen kann.</p>
+
+<h2>Kurz gesagt</h2>
+<ul>
+<li>Ohne Profil, Google Drive und Google Sheet bleiben deine Einträge und Fotos auf deinem Gerät.</li>
+<li>Mit einem Profil werden deine Aquarien auf dem Gerät verschlüsselt und dann in Frankfurt gespeichert. Der Schlüssel liegt beim Profil. Der Betreiber könnte sie deshalb technisch lesen.</li>
+<li>Fotos gehen nie an den Betreiber. Wenn du es einrichtest, liegen sie in deinem eigenen Google Drive.</li>
+<li>Dein Profil kannst du jederzeit selbst in der App löschen.</li>
+</ul>
+
+<h2>Wer verantwortlich ist</h2>
+<p>Florian Gabriel<br>Winterweg 5<br>6922 Wolfurt<br>Österreich<br>E-Mail: <a href="mailto:florian.gabriel@mac.com">florian.gabriel@mac.com</a></p>
+
+<h2>Aufruf der App</h2>
+<p>AquaCalc liegt bei GitHub Pages (GitHub, Inc., USA). Beim Öffnen erfährt GitHub technische Daten des Aufrufs, vor allem IP-Adresse, Zeitpunkt und Browserkennung. GitHub speichert die IP-Adresse nach eigenen Angaben aus Sicherheitsgründen. Der Betreiber von AquaCalc bekommt davon keine Protokolle. Rechtsgrundlage ist das berechtigte Interesse, die App sicher bereitzustellen (Art. 6 Abs. 1 lit. f DSGVO).</p>
+
+<h2>Daten auf deinem Gerät</h2>
+<p>Aquarien, Messwerte, Dosierungen, Tiere, Aufgaben, Notizen, ICP-Berichte, Fotos und Einstellungen liegen im Speicher deines Browsers. Dazu kommen, falls eingerichtet, die Schlüssel zu Profil, Google Drive und Google Sheet sowie eine Kopie der App, damit sie ohne Internet läuft. Ohne diese Speicherung funktioniert AquaCalc nicht. Sie bleibt, bis du die Daten im Setup oder die Websitedaten im Browser löschst. Fotos werden beim Hinzufügen verkleinert. Aufnahmeort und andere Metadaten werden dabei entfernt. ICP-Berichte liest AquaCalc auf dem Gerät aus.</p>
+
+<h2>Profil</h2>
+<p>Ein Profil ist freiwillig. Gesichert werden alle deine Aquarien mit Einträgen und Einstellungen, aber keine Fotos. Alles wird auf dem Gerät verschlüsselt und bei Cloud Firestore gespeichert, einem Dienst von Google, am Standort Frankfurt. Google sieht dabei IP-Adressen, Zeitpunkte sowie Anzahl und Größe der Datensätze. Rechtsgrundlage ist die Bereitstellung dieser Funktion (Art. 6 Abs. 1 lit. b DSGVO).</p>
+<p>Gesichert wird erst, wenn du deine E-Mail-Adresse über den Link in der E-Mail bestätigt hast. Bis dahin merkt sich dein Gerät deine Adresse und einen Anmeldeschlüssel, um nachzufragen, ob die Bestätigung da ist. Ein nicht bestätigtes Profil bleibt bestehen, bis du es in AquaCalc löschst.</p>
+<p>Für das Profil speichert Firebase Authentication, ein Dienst von Google, deine E-Mail-Adresse, dein Passwort (nicht im Klartext), die Zeitpunkte von Anlage und letzter Anmeldung sowie IP-Adresse und Browserkennung zum Schutz vor Missbrauch. Dieser Dienst läuft nach Angaben von Google nur in den USA. Deine E-Mail-Adresse dient der Anmeldung, der Bestätigung der Adresse und zum Zurücksetzen des Passworts. Damit die E-Mails in deiner Sprache kommen, übermittelt AquaCalc dabei die eingestellte Sprache. Du bekommst keine Werbung.</p>
+<p>Damit du auch nach „Passwort vergessen“ an deine Aquarien kommst, liegt der Schlüssel zur Sicherung unverschlüsselt bei deinem Profil. <strong>Der Betreiber kann die gesicherten Aquarien deshalb technisch lesen</strong>, ebenso könnte Google es. Der Betreiber sieht diese Inhalte nicht ein, außer du bittest ihn um Hilfe oder er ist gesetzlich dazu verpflichtet. Willst du das ausschließen, nutze AquaCalc ohne Profil und sichere deine Daten als Datei.</p>
+<h3>Löschen</h3>
+<p>Im Setup unter „Profil verwalten“ löschst du Profil und Sicherung sofort und vollständig aus der laufenden Datenbank. Löschst du ein Aquarium, verschwindet sein Inhalt auch aus der Sicherung. Google entfernt Daten gelöschter Profile nach eigenen Angaben innerhalb von 180 Tagen auch aus seinen Sicherungskopien und protokollierte IP-Adressen nach einigen Wochen.</p>
+
+<h2>Fotos in deinem Google Drive</h2>
+<p>Das ist freiwillig. Verbindest du AquaCalc mit deinem Google Drive, legt die App deine Fotos dort im Ordner „AquaCalc Fotos“ ab, zusammen mit Datum, Text, Aquarium und zugehörigem Tier. Sie überträgt sie direkt zwischen deinem Gerät und Google. Der Betreiber bekommt weder die Fotos noch den Zugang.</p>
+<p>AquaCalc kann dort nur Dateien sehen, ändern und löschen, die es selbst angelegt hat. Außerdem liest die App die E-Mail-Adresse deines Google-Kontos, um dir zu zeigen, welches verbunden ist, und um dich dort wieder anzumelden. Der Zugang und diese Adresse werden nur auf deinem Gerät gespeichert. Der Zugang gilt etwa eine Stunde. AquaCalc hält sich bei Daten aus Google-Diensten an die <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a> einschließlich der Regeln zur eingeschränkten Nutzung („Limited Use“).</p>
+<p>Löschst du ein Foto in AquaCalc, kommt es in den Papierkorb deines Google Drive. Trennst du die Verbindung, bleiben die Fotos dort, bis du sie selbst löschst. Den Zugriff entziehst du in deinem <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">Google-Konto</a>. Für dein Google Drive gilt die Datenschutzerklärung von Google. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
+
+<h2>Abgleich mit deinem Google Sheet und Mitteilungen</h2>
+<p>Auch das ist freiwillig. Dafür richtest du in deinem eigenen Google-Konto ein Skript ein. Einträge, Einstellungen und Fotos gehen direkt von deinem Gerät in dein Google Sheet und dein Google Drive. Der Betreiber hat darauf keinen Zugriff.</p>
+<p>Schaltest du Mitteilungen ein, erzeugt dein Browser eine Empfangsadresse beim Dienst seines Herstellers (zum Beispiel Apple, Google, Mozilla oder Microsoft). Sie wird in deinem Google-Konto gespeichert, und dein Skript schickt die Erinnerungen dorthin. Der Text ist verschlüsselt, nur dein Gerät kann ihn lesen. Du beendest das, indem du die Mitteilungen in AquaCalc ausschaltest. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
+
+<h2>Übermittlung in die USA</h2>
+<p>Google verarbeitet Daten für Firestore und Firebase Authentication im Auftrag des Betreibers. Bei Google und GitHub können Daten in die USA gelangen. Google ist nach eigenen Angaben nach dem Datenschutzrahmen EU-USA zertifiziert. Mehr dazu bei <a href="https://firebase.google.com/support/privacy?hl=de" rel="noopener noreferrer">Firebase</a>, <a href="https://policies.google.com/privacy?hl=de" rel="noopener noreferrer">Google</a> und <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub</a>.</p>
+
+<h2>Deine Rechte</h2>
+<p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Einer Verarbeitung aus berechtigtem Interesse kannst du widersprechen. Einwilligungen kannst du jederzeit für die Zukunft widerrufen. Schreib dafür an die Adresse oben. Eine Kopie deiner Daten bekommst du auch selbst: im Setup unter „Sicherung speichern“. Du kannst dich außerdem bei einer Datenschutzbehörde beschweren, in Österreich bei der <a href="https://www.dsb.gv.at/" rel="noopener noreferrer">Datenschutzbehörde</a> in Wien, sonst in dem Land, in dem du wohnst.</p>
+<p>Du musst keine Daten angeben. Ohne E-Mail-Adresse gibt es aber kein Profil. Entscheidungen über dich trifft AquaCalc nicht automatisch.</p>
+
+<p class="muted small">Stand: 24. Dezember 2026</p>
+</main>
+</body>
+</html>
