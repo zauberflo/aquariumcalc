@@ -244,12 +244,12 @@ test('Gerät: Profilwechsel zieht in den anderen Raum um, offline geht nichts ve
   assert.notEqual(rows[0].room, alone);
 });
 
-test('Gerät: Wer noch das Skript im Sheet nutzt, bleibt dort bis zum neuen Einschalten', async () => {
+test('Gerät: Mitteilungen aus dem früheren Google Sheet müssen einmal neu eingeschaltet werden', async () => {
   const s = service();
   const d = await device(s, () => ({}));
   d.store.set('aquacalc.push', JSON.stringify({ id: 'alt-12345678', on: true, hour: 18, endpoint: 'x', pub: 'p', priv: 'q' }));
-  assert.deepEqual([await d.run('isOld'), await d.run('isOn'), await d.run('sheetOff'), await d.run('hour')], [true, false, undefined, 18]);
+  assert.deepEqual([await d.run('isOld'), await d.run('isOn'), await d.run('sheetId'), await d.run('hour')], [true, false, 'alt-12345678', 18]);
   await d.run('enable', 18);
-  assert.deepEqual([await d.run('isOld'), await d.run('sheetOff')], [false, { id: 'alt-12345678', off: true }]);
+  assert.deepEqual([await d.run('isOld'), await d.run('sheetId')], [false, 'alt-12345678']);
   assert.ok(!d.store.get('aquacalc.push').includes('priv'));
 });

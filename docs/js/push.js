@@ -13,7 +13,7 @@ export const DEFAULT_HOUR = 9;
 function read() {
   let p;
   try { p = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { p = {}; }
-  // Bis Dezember 2026 verschickte das Skript im Google Sheet. Dort bleibt es, bis jemand hier neu einschaltet.
+  // Bis Dezember 2026 verschickte das Skript im Google Sheet. Wer sie dort anhatte, schaltet sie hier einmal neu ein.
   if (p.id && !p.v) p = { v: 2, on: false, hour: p.hour, sheet: p.id, old: p.on === true };
   return p;
 }
@@ -31,8 +31,8 @@ export function support() {
   const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return apple && !navigator.standalone ? 'install' : 'none';
 }
-/** Für das Skript im Sheet: Dieses Gerät braucht es nicht mehr. undefined, solange es noch darüber läuft. */
-export const sheetOff = (force = false) => { const p = read(); return p.sheet && (force || !p.old) ? { id: p.sheet, off: true } : undefined; };
+/** Kennung dieses Geräts beim Skript im Google Sheet, falls es dort je angemeldet war */
+export const sheetId = () => read().sheet ?? '';
 
 // --- Dienst -----------------------------------------------------------
 async function api(path, method = 'GET', body) {

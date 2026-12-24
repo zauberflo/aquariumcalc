@@ -3,8 +3,7 @@ import * as R from './reef.js';
 import { cleanSettings, GROUPS } from './store.js';
 import { createTanks, memoryStorage, readBackup } from './tanks.js';
 import { convertLegacy, detectTable, parseCsv } from './legacy.js';
-import { syncScript } from './gas.js';
-import * as Sync from './sync.js';
+import { fetchLast, stopReminders } from './sheet.js';
 import * as Push from './push.js';
 import { lineChart } from './chart.js';
 import { createTools } from './tools.js';
@@ -62,8 +61,6 @@ let range = 90;
 let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
 let icpAll = false;
-const syncStates = new WeakMap(); // je Aquarium
-const syncState = (s = store) => syncStates.get(s) ?? { busy: false, error: '', at: null, photosLeft: 0, photoError: '', oldScript: false };
 const brand = (p, s = store.settings) => (p === 'mg' ? s.mgBrand || t`Mg-Lösung` : s.system === 'single' || p === 'kh' ? s.khBrand : s.caBrand);
 /** Lösungen mit eigener Pumpendosis; Magnesium zählt erst, wenn dafür ein Bedarf eingetragen ist. */
 const solutions = (s = store.settings) => (s.mgFactor > 0 ? ['kh', 'ca', 'mg'] : ['kh', 'ca']);
@@ -228,7 +225,7 @@ const views = {
         <div class="note">${t`Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.`}</div>
         <p class="error" role="alert"></p>
       </form>
-      ${syncCard()}
+      ${sheetCard()}
       <section class="card stack"><h2>${t`Daten`}</h2>
         <p class="muted small">${t`Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Fotos sind dabei. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.`}</p>
         <div class="btns"><button class="btn soft" data-act="backup">${t`Sicherung speichern`}</button>
@@ -306,7 +303,6 @@ function openRemind() {
     }, (err) => {
       if (sheet.contains(f)) { $('.error', f).textContent = err.message; btn.disabled = false; } else toast(err.message);
     }).finally(() => {
-      tanks.list.forEach((x) => queueSync(100, x.store)); // meldet das Gerät beim Skript im Sheet ab
       render();
     });
     return t`Wird eingeschaltet …`;
@@ -315,7 +311,6 @@ function openRemind() {
 async function remindOff() {
   sheet.close();
   await Push.disable();
-  tanks.list.forEach((x) => queueSync(100, x.store));
   render();
   toast(t`Mitteilungen sind aus.`);
 }
@@ -324,8 +319,7 @@ const openTasks = () => tanks.list.flatMap(({ uid, store: s }) => s.entries.filt
 /** Vor dem Trennen oder Löschen: An dieses Aquarium soll niemand mehr erinnern, auch nicht eine frühere Fassung des Skripts. */
 function forgetRemind(s) {
   Push.soon();
-  const remind = Push.sheetOff(true);
-  if (s.sync?.url && remind && !demo) Sync.call(s.sync, { action: 'remind', remind }).catch(() => {});
+  if (s.sync?.url && !demo) stopReminders(s.sync, Push.sheetId()).catch(() => {});
 }
 // --- ICP-Analysen ---
 const reports = (list) => list.filter((e) => e.type === 'i').sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -437,7 +431,7 @@ function showTank() {
   photos.use(tanks.active);
   photoLimit = 12;
   go(view === 'more' || view === 'history' ? view : 'today');
-  queueSync(100);
+  account.soon();
 }
 function openTankForm(id) {
   const tank = tanks.list.find((x) => x.id === id);
@@ -471,7 +465,7 @@ function openTankForm(id) {
 function askDeleteTank(id) {
   const tank = tanks.list.find((x) => x.id === id);
   openSheet(t`${esc(tankName(tank.store))} löschen?`, `<p>${account.signedIn ? t`Alle Einträge, Fotos und Einstellungen dieses Aquariums werden auf allen Geräten mit deinem Profil gelöscht. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.`
-    : t`Alle Einträge, Fotos und Einstellungen dieses Aquariums werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.`}${tank.store.sync?.url ? ` ${t`Google Sheet und Google Drive bleiben unverändert.`}` : ''}</p>
+    : t`Alle Einträge, Fotos und Einstellungen dieses Aquariums werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.`}</p>
     <button type="button" class="btn soft" data-act="backup">${t`Vorher sichern`}</button><button class="btn danger">${t`Endgültig löschen`}</button>`, () => {
     const name = tankName(tank.store);
     forgetRemind(tank.store);
@@ -704,107 +698,51 @@ function calcOutput() {
   if (f) $('#calc-out').innerHTML = tools.output(f);
 }
 
-// --- Abgleich ---------------------------------------------------------
-function syncCard() {
-  const s = store.sync;
-  if (s?.url) {
-    return `<section class="card stack"><h2>${t`Abgleich mit Google Sheet`}</h2>
-      ${syncState().error ? `<div class="note warn"><b>${t`Abgleich fehlgeschlagen.`}</b> ${esc(syncState().error)}</div>` : `<p class="ok">${t`Verbunden`}</p>`}
-      ${photoSyncNote()}
-      <div class="btns"><button class="btn soft" data-act="sync">${t`Jetzt abgleichen`}</button>
-      <button class="btn soft" data-act="takeover">${t`Alte Tabs übernehmen`}</button>
-      <button class="btn soft" data-act="pair">${t`Weiteres Gerät koppeln`}</button></div>
-      <div><button class="btn danger" data-act="disconnect">${t`Verbindung trennen`}</button></div></section>`;
-  }
-  return `<section class="card stack"><h2>${t`Abgleich mit Google Sheet`}</h2>
-    <p>${t`Hält mehrere Geräte auf demselben Stand, auch mit Fotos, und übernimmt die Daten der alten App. Dafür läuft ein kleines Skript in deinem eigenen Sheet. Die Fotos liegen in deinem Google Drive.`}${tanks.list.length > 1 ? ` ${t`Jedes Aquarium braucht ein eigenes Sheet.`}` : ''}</p>
-    <div><button class="btn soft" data-act="connect">${t`Einrichten`}</button></div></section>`;
+// --- Abschied vom Google Sheet (sheet.js) -------------------------------
+const LEFT_KEY = 'aquacalc.sheet'; // gesetzt, bis der Hinweis zum Ende des Abgleichs gelesen ist
+let leaving = null;
+let sheetError = '';
+const linked = () => tanks.list.filter((x) => x.store.sync?.url);
+/** Nur auf Geräten, die noch mit einem Sheet verbunden sind */
+function sheetCard() {
+  if (demo || !linked().length) return '';
+  return `<section class="card stack"><h2>${t`Abgleich mit Google Sheet endet`}</h2>
+    <p>${t`AquaCalc braucht das Google Sheet nicht mehr. Es holt noch einmal alles von dort und trennt dann die Verbindung. Dein Sheet und die Fotos in deinem Google Drive bleiben, wie sie sind.`}</p>
+    ${leaving ? `<p class="muted small" role="status">${t`Daten werden geholt. Lass die App so lange offen.`}</p>` : `${sheetError ? `<div class="note warn"><b>${t`Das hat noch nicht geklappt.`}</b> ${esc(sheetError)}</div>` : ''}
+    <div class="btns"><button class="btn soft" data-act="sheetretry">${t`Noch einmal versuchen`}</button>
+    <button class="btn danger" data-act="sheetdrop">${t`Ohne letzten Abgleich trennen`}</button></div>`}</section>`;
 }
-
-function photoSyncNote() {
-  const st = syncState();
-  if (st.oldScript) {
-    return `<div class="note"><b>${t`Fotos werden noch nicht abgeglichen.`}</b> ${t`Das Skript in deinem Sheet ist eine ältere Fassung.`}</div>
-      <div><button class="btn soft" data-act="renew">${t`Skript erneuern`}</button></div>`;
-  }
-  return `<p class="muted small" id="photosync" role="status">${photoSyncText(st)}</p>
-    ${st.photoError ? `<div class="note warn"><b>${t`Fotos nicht vollständig abgeglichen.`}</b> ${esc(st.photoError)}</div>` : ''}`;
+function sheetNote() {
+  let left = false;
+  try { left = !demo && localStorage.getItem(LEFT_KEY) === '1'; } catch { /* ohne Speicher kein Hinweis */ }
+  if (!left || (account.signedIn && !Push.isOld())) return '';
+  return `<section class="note wide stack"><p><b>${t`Der Abgleich mit dem Google Sheet ist beendet.`}</b> ${t`Deine Daten sind auf diesem Gerät.`}
+    ${account.signedIn ? '' : t`Für mehrere Geräte und als Sicherung gibt es jetzt das Profil im Setup, für Fotos dein Google Drive.`}
+    ${Push.isOld() ? t`Mitteilungen schaltest du unter „Becken“ einmal neu ein.` : ''}</p>
+    <div class="btns">${account.signedIn ? '' : `<button class="btn" data-view="more">${t`Setup öffnen`}</button>`}<button class="btn${account.signedIn ? '' : ' soft'}" data-act="sheetseen">${t`Verstanden`}</button></div></section>`;
 }
-const photoSyncText = (st) => (st.photosLeft ? t`Fotos werden übertragen, noch ${st.photosLeft}. Lass die App so lange offen.` : t`Fotos liegen in deinem Google Drive.`);
-
-const syncTimers = new Map();
-function queueSync(ms = 1500, s = store) {
-  account.soon();
-  clearTimeout(syncTimers.get(s));
-  syncTimers.set(s, setTimeout(() => runSync(s), ms));
+function unlink(s) {
+  s.setSync(null);
+  try { localStorage.setItem(LEFT_KEY, '1'); } catch { /* voller Speicher: dann ohne Hinweis */ }
 }
-const tankOf = (s) => tanks.list.find((t) => t.store === s);
-const linked = (s, conf) => s.sync?.url === conf.url && !!tankOf(s);
-async function runSync(s = store) {
-  const conf = s.sync;
-  if (!conf?.url || demo) return;
-  try { await photosReady; } catch { /* ohne Datenbank gleichen sich nur die Einträge ab */ }
-  if (syncState(s).busy) { queueSync(1500, s); return; }
-  syncStates.set(s, { ...syncState(s), busy: true });
-  renderSync();
-  try {
-    const res = await Sync.call(conf, { action: 'sync', ...s.payload(), photos: photos.payload(tankOf(s)?.id), remind: Push.sheetOff() });
-    // Inzwischen getrennt oder gelöscht: nichts mehr schreiben
-    if (linked(s, conf)) {
-      s.merge(res, 'sync');
-      transferPhotos(s, conf, res.photos);
+function leaveSheets() {
+  if (demo || leaving || !linked().length) return;
+  sheetError = '';
+  leaving = (async () => {
+    try { await photosReady; } catch { sheetError = t`Die Fotos auf diesem Gerät lassen sich nicht lesen.`; return; }
+    for (const { id, store: s } of linked()) {
+      const conf = s.sync;
+      const alive = () => s.sync === conf && tanks.list.some((x) => x.store === s);
+      try {
+        await fetchLast({ conf, store: s, photos, tank: id, alive, remindId: Push.sheetId() });
+        if (alive()) unlink(s);
+      } catch (e) {
+        console.warn(e);
+        sheetError = e?.name === 'QuotaExceededError' ? t`Der Speicher des Geräts ist voll.` : e.message;
+      }
     }
-    syncStates.set(s, { ...syncState(s), busy: false, error: '', at: new Date(), oldScript: !Array.isArray(res.photos) });
-  } catch (err) {
-    syncStates.set(s, { ...syncState(s), busy: false, error: err.message });
-  }
-  renderSync();
-}
-// Bilder laufen getrennt von den Einträgen, damit ein großer erster Abgleich nichts aufhält
-const transfers = new Map(); // je Aquarium: true, wenn danach noch einmal abzugleichen ist
-async function transferPhotos(s, conf, remote) {
-  if (!Array.isArray(remote) || !photosOk) return;
-  if (transfers.has(s)) { transfers.set(s, true); return; }
-  transfers.set(s, false);
-  const tank = tankOf(s).id;
-  const set = (patch) => { syncStates.set(s, { ...syncState(s), ...patch }); if (s === store) renderSync(); };
-  const before = JSON.stringify(photos.payload(tank));
-  let photoError = '';
-  try {
-    const failed = await Sync.syncPhotos({ conf, remote, photos, tank, alive: () => linked(s, conf), onProgress: (photosLeft) => {
-      set({ photosLeft });
-      if (photosLeft && photosLeft % 10 === 0 && s === store) render(); // angekommene Fotos schon zeigen
-    } });
-    if (failed) {
-      photoError = failed === 1 ? t`Ein Foto fehlt in deinem Google Drive. Öffne die App auf dem Gerät, auf dem du es aufgenommen hast.`
-        : t`${failed} Fotos fehlen in deinem Google Drive. Öffne die App auf dem Gerät, auf dem du sie aufgenommen hast.`;
-    }
-  } catch (err) {
-    photoError = err?.name === 'QuotaExceededError' ? t`Der Speicher des Geräts ist voll.` : err.message;
-  }
-  const again = transfers.get(s);
-  transfers.delete(s);
-  if (!linked(s, conf)) return;
-  const had = syncState(s).photoError;
-  set({ photosLeft: 0, photoError });
-  if (s === store && (had !== photoError || JSON.stringify(photos.payload(tank)) !== before)) render();
-  if (again && !photoError) queueSync(1500, s);
-}
-function renderSync() {
-  const b = $('#sync');
-  const st = syncState();
-  b.hidden = !store.sync?.url;
-  b.classList.toggle('err', !!(st.error || st.photoError) && !st.busy);
-  const info = $('#photosync');
-  if (info && info.textContent !== photoSyncText(st)) info.textContent = photoSyncText(st);
-  const time = st.at?.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-  const text = st.photosLeft && !st.error ? t`Fotos: noch ${st.photosLeft}` : st.busy ? t`Gleicht ab …` : st.error ? t`Nicht abgeglichen` : st.photoError ? t`Fotos unvollständig`
-    : time ? t`Abgeglichen ${time}` : t`Abgleichen`;
-  // Am Handy zeigt die Kopfzeile nur „✓ 22:20“, damit der Beckenname Platz hat
-  const done = time && text === t`Abgeglichen ${time}`;
-  b.textContent = done ? time : text;
-  b.classList.toggle('done', !!done);
-  b.setAttribute('aria-label', text);
+  })().finally(() => { leaving = null; account.soon(); render(); });
+  render();
 }
 
 // --- Darstellung ------------------------------------------------------
@@ -812,7 +750,7 @@ function render() {
   // Offene Eingaben nicht durch einen Abgleich im Hintergrund verwerfen
   if (main.contains(document.activeElement) && document.activeElement.matches('input,select')) return;
   const open = [...main.querySelectorAll('details[open]')].map((d) => d.dataset.key);
-  main.innerHTML = (view === 'today' ? account.notice() : '') + views[view]();
+  main.innerHTML = (view === 'today' ? account.notice() + sheetNote() : '') + views[view]();
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
@@ -821,7 +759,6 @@ function render() {
   $('#tankswitch').textContent = tankName();
   $('#tankswitch').setAttribute('aria-label', t`Aquarium wechseln, ausgewählt: ${tankName()}`);
   $('#title').textContent = { today: many ? t`Heute` : store.settings.name || 'AquaCalc', history: t`Verlauf`, calc: t`Rechner`, tank: t`Becken`, more: t`Setup` }[view];
-  renderSync();
   $('#setup').toggleAttribute('data-on', view === 'more');
   loadPhotos(main);
   if (view === 'history') drawCharts();
@@ -1267,7 +1204,7 @@ function pickPhotos(owner) {
         failed = err?.name === 'QuotaExceededError' ? t`Der Speicher des Geräts ist voll.` : t`„${file.name}“ ließ sich nicht speichern.`;
       }
     }
-    if (n) { navigator.storage?.persist?.(); const t = tanks.list.find((x) => x.id === tank); if (t) queueSync(1500, t.store); }
+    if (n) { navigator.storage?.persist?.(); const t = tanks.list.find((x) => x.id === tank); if (t) account.soon(); }
     toast(failed || (n > 1 ? t`${n} Fotos gespeichert` : t`Foto gespeichert`));
     render();
     // Offenes Tier aktualisieren, ohne Eingaben zu verwerfen
@@ -1292,7 +1229,7 @@ function openPhoto(id) {
     <button type="button" class="btn danger" data-act="askphoto" data-id="${esc(id)}">${t`Foto löschen`}</button>`, (f) => {
     const date = readDate(f);
     if (!date) return BAD_DATE;
-    photos.update(id, { date, owner: f.elements.owner.value, text: f.elements.text.value.trim() }).then(() => { render(); queueSync(); toast(t`Foto gespeichert`); }, () => toast(FAIL));
+    photos.update(id, { date, owner: f.elements.owner.value, text: f.elements.text.value.trim() }).then(() => { render(); account.soon(); toast(t`Foto gespeichert`); }, () => toast(FAIL));
     return '';
   });
 }
@@ -1431,94 +1368,6 @@ function openEdit(id) {
   });
 }
 
-function openConnect() {
-  const key = store.sync?.key ?? Sync.newKey();
-  if (!store.sync) store.setSync({ url: '', key });
-  openSheet(t`Google Sheet verbinden`, `<ol class="steps">
-      <li>${t`Dein bisheriges Sheet am Computer öffnen, dann <b>Erweiterungen → Apps Script</b>.`}</li>
-      <li>${t`Den vorhandenen Code durch dieses Skript ersetzen und speichern.`}<br>
-        <button type="button" class="btn soft" data-act="copyscript" style="margin-top:8px">${t`Skript kopieren`}</button></li>
-      <li>${t`<b>Bereitstellen → Neue Bereitstellung → Web-App</b>. Ausführen als <b>Ich</b>, Zugriff <b>Jeder</b>.`}</li>
-      <li>${t`Google-Zugriff bestätigen und die Web-App-URL hier einfügen.`}</li></ol>
-    ${DRIVE_NOTE}
-    <p class="muted small">${t`Das Skript enthält einen geheimen Schlüssel. Ohne ihn kommt niemand an die Daten, auch wenn die Adresse bekannt ist.`}</p>
-    ${field(t`Web-App-URL oder Kopplungscode`, 'url', '', '', 'url')}<button class="btn">${t`Verbinden`}</button>`, (f) => {
-    const text = f.elements.url.value.trim();
-    const conf = Sync.readPairingCode(text) ?? (Sync.isScriptUrl(text) ? { url: text, key } : null);
-    if (!conf) return t`Die Adresse muss mit https://script.google.com/ beginnen und auf /exec enden.`;
-    const other = tanks.list.find((t) => t.store !== store && t.store.sync?.url === conf.url);
-    if (other) return t`Dieses Sheet gehört schon zu „${tankName(other.store)}“. Jedes Aquarium braucht ein eigenes, sonst vermischen sich die Werte.`;
-    connect(conf, f);
-    return t`Verbindung wird geprüft …`;
-  });
-}
-const DRIVE_NOTE = `<div class="note">${t`<b>Zugriff auf Google Drive.</b> Google fragt nach Zugriff auf dein ganzes Drive, kleiner lässt er sich hier nicht einstellen. Das Skript legt nur einen Ordner für deine Fotos an und nutzt nur Dateien, die es selbst erstellt hat. Warnt Google vor einer nicht überprüften App: Das ist dein eigenes Skript. Über <b>Erweitert</b> geht es weiter.`}</div>`;
-function openRenew() {
-  openSheet(t`Skript erneuern`, `<p>${t`Danach gleichen sich auch die Fotos ab. Deine Daten und die Adresse bleiben, andere Geräte musst du nicht neu verbinden.`}</p>
-    <ol class="steps">
-      <li>${t`Dein Sheet am Computer öffnen, dann <b>Erweiterungen → Apps Script</b>.`}</li>
-      <li>${t`Den ganzen Code durch dieses Skript ersetzen und speichern.`}<br>
-        <button type="button" class="btn soft" data-act="copyscript" style="margin-top:8px">${t`Skript kopieren`}</button></li>
-      <li>${t`Oben die Funktion <b>einrichten</b> wählen, auf <b>Ausführen</b> tippen und den Zugriff bestätigen.`}</li>
-      <li>${t`<b>Bereitstellen → Bereitstellungen verwalten</b>, dort auf den Stift tippen, bei Version <b>Neue Version</b> wählen und bereitstellen.`}</li></ol>
-    <div class="note">${t`Nicht <b>Neue Bereitstellung</b> wählen, die bekommt eine andere Adresse. Diese App spricht mit der Adresse, die auf <b>…${esc(scriptTail(store.sync.url))}</b> endet.`}</div>
-    <details><summary>${t`Ich habe schon eine neue Bereitstellung`}</summary>${field(t`Adresse der neuen Web-App`, 'url', '', t`endet auf /exec`, 'url')}
-      <p class="muted small">${t`Weitere Geräte musst du danach neu koppeln.`}</p></details>
-    ${DRIVE_NOTE}<button class="btn">${t`Fertig, jetzt prüfen`}</button>`, (f) => {
-    const s = store;
-    const url = f.elements.url.value.trim();
-    if (url && !Sync.isScriptUrl(url)) return t`Die Adresse muss mit https://script.google.com/ beginnen und auf /exec enden.`;
-    if (url && tanks.list.some((t) => t.store !== s && t.store.sync?.url === url)) return t`Diese Adresse gehört schon zu einem anderen Aquarium.`;
-    checkScript(s, { ...s.sync, ...(url && { url }) }, f);
-    return t`Wird geprüft …`;
-  });
-}
-const scriptTail = (url) => url.replace(/\/exec$/, '').slice(-6);
-/** Fragt das Skript selbst. Ein laufender Abgleich kann noch die Antwort der alten Fassung tragen. */
-async function checkScript(s, conf, f) {
-  const btn = $('form > .btn:not([type=button])', sheet);
-  btn.disabled = true;
-  let error = '';
-  try {
-    const res = await Sync.call(conf, { action: 'sync', entries: [] });
-    if (!(res.version >= 2)) error = t`Unter der Adresse, die auf …${scriptTail(conf.url)} endet, antwortet noch die ältere Fassung. Prüfe unter „Bereitstellungen verwalten“, ob genau diese Adresse die neue Version hat.`;
-    else if (tankOf(s)) {
-      if (conf.url !== s.sync?.url) s.setSync(conf);
-      syncStates.set(s, { ...syncState(s), error: '', oldScript: false });
-      queueSync(100, s);
-    }
-  } catch (err) { error = err.message; }
-  if (sheet.contains(f)) {
-    if (error) { $('.error', f).textContent = error; btn.disabled = false; return; }
-    sheet.close();
-  }
-  render();
-  toast(error || t`Das neue Skript läuft.`);
-}
-async function connect(conf, form) {
-  const own = store;
-  try {
-    const legacy = await Sync.call(conf, { action: 'legacy' });
-    if (store !== own) return; // inzwischen das Aquarium gewechselt
-    if (!own.entries.length) {
-      // Neues Gerät: Einstellungen aus dem Sheet gelten vor den eben erst eingetippten
-      const remote = await Sync.call(conf, { action: 'sync', entries: [] });
-      if (store !== own) return;
-      if (remote.settings) own.saveSettings({ ...remote.settings, name: remote.settings.name || own.settings.name });
-    }
-    own.setSync(conf);
-    if (sheet.contains(form)) sheet.close();
-    await runSync();
-    render();
-    const hasOld = legacy.kh?.length > 1 || legacy.ca?.length > 1;
-    if (!store.entries.length && hasOld) takeOver(legacy);
-    else toast(t`Verbunden`);
-  } catch (err) {
-    if (sheet.contains(form)) $('.error', form).textContent = err.message;
-    else toast(err.message);
-  }
-}
-
 // --- Übernahme alter Daten, Sicherung ----------------------------------
 function takeOver(tables) {
   const r = convertLegacy(tables, C.today());
@@ -1537,17 +1386,9 @@ function takeOver(tables) {
       <button class="btn">${t`Fertig`}</button>`);
   } catch { toast(t`Speichern fehlgeschlagen: Der Speicher des Browsers ist voll oder gesperrt.`); }
 }
-async function startTakeover() {
-  if (store.sync?.url) {
-    toast(t`Alte Tabs werden gelesen …`);
-    const own = store;
-    try { const old = await Sync.call(own.sync, { action: 'legacy' }); if (store === own) takeOver(old); } catch (err) { toast(err.message); }
-    return;
-  }
+function startTakeover() {
   openSheet(t`Daten einlesen`, `<p>${t`<b>Sicherung oder CSV-Dateien.</b> Eine Sicherung aus AquaCalc oder die CSV-Dateien der alten Fassung (KH und Ca zusammen auswählen).`}</p>
-    <button type="button" class="btn" data-act="import">${t`Datei auswählen`}</button>
-    <p>${t`<b>Oder mit Google Sheet verbinden.</b> Einmal einrichten, danach gleicht sich alles automatisch ab.`}</p>
-    <button type="button" class="btn soft" data-act="connect">${t`Verbinden`}</button>`);
+    <button type="button" class="btn" data-act="import">${t`Datei auswählen`}</button>`);
 }
 function pickFiles() {
   const i = document.createElement('input');
@@ -1677,8 +1518,8 @@ const actions = {
   morephotos: () => { photoLimit += 24; render(); },
   photo: (d) => { const p = photos.items.find((x) => x.id === d.id); if (p) viewer.open(sheet.open ? photos.of(p.owner) : photos.items, d.id); },
   compare: (d) => viewer.compare(photos.of(d.owner)),
-  askphoto: (d) => openSheet(t`Foto löschen?`, `<p>${account.driveOn || (store.sync?.url && !syncState().oldScript) ? t`Das Foto wird auf allen verbundenen Geräten gelöscht. In deinem Google Drive liegt es danach noch 30 Tage im Papierkorb.` : t`Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.`}</p><button class="btn danger">${t`Foto löschen`}</button>`, () => {
-    photos.remove(d.id).then(() => { render(); queueSync(); toast(t`Foto gelöscht`); }, () => toast(t`Das Foto ließ sich nicht löschen.`));
+  askphoto: (d) => openSheet(t`Foto löschen?`, `<p>${account.driveOn ? t`Das Foto wird auf allen verbundenen Geräten gelöscht. In deinem Google Drive liegt es danach noch 30 Tage im Papierkorb.` : t`Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.`}</p><button class="btn danger">${t`Foto löschen`}</button>`, () => {
+    photos.remove(d.id).then(() => { render(); account.soon(); toast(t`Foto gelöscht`); }, () => toast(t`Das Foto ließ sich nicht löschen.`));
   }),
   done(d) {
     const e = store.entries.find((x) => x.id === d.id);
@@ -1694,22 +1535,20 @@ const actions = {
   system: (d) => (d.id ? openSystem(d.id) : openSystems()),
   reactor: openReactor,
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], t`${fmt(Number(d.ml))} ml gebucht`),
-  sync: () => runSync().then(render),
   tanks: () => openSheet(t`Aquarien`, `${tankRows()}${newTankBtn}`),
   tankopen: (d) => openTank(d.id),
   tankedit: (d) => openTankForm(d.id),
   tankdelete: (d) => askDeleteTank(d.id),
-  connect: openConnect,
-  renew: openRenew,
   remind: openRemind,
   remindoff: remindOff,
-  copyscript: () => copy(syncScript(store.sync.key), t`Skript kopiert`),
-  pair: () => copy(Sync.pairingCode(store.sync), t`Kopplungscode kopiert. Am anderen Gerät unter Setup → Einrichten einfügen.`),
-  disconnect: () => openSheet(t`Verbindung trennen?`, `<p>${t`Die Daten bleiben auf diesem Gerät, im Sheet und in deinem Google Drive erhalten.`}</p><button class="btn">${t`Trennen`}</button>`, () => { forgetRemind(store); store.setSync(null); syncStates.delete(store); }),
+  sheetretry: leaveSheets,
+  sheetdrop: () => openSheet(t`Verbindung trennen?`, `<p>${t`Deine Daten bleiben auf diesem Gerät. Was nur im Google Sheet steht, kommt nicht mehr hierher.`}</p><button class="btn danger">${t`Trennen`}</button>`,
+    () => { linked().forEach(({ store: s }) => { forgetRemind(s); unlink(s); }); }),
+  sheetseen: () => { localStorage.removeItem(LEFT_KEY); render(); },
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
-  reset: () => openSheet(t`Alles löschen?`, `<p>${tanks.list.length > 1 ? t`Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen werden von diesem Gerät entfernt.` : t`Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt.`} ${t`Das lässt sich nicht rückgängig machen.`}${tanks.list.some((t) => t.store.sync?.url) ? ` ${t`Google Sheets und Google Drive bleiben unverändert.`}` : ''}${account.signedIn ? ` ${t`Dein Profil bleibt mit allen gesicherten Aquarien bestehen, du wirst hier nur abgemeldet.`}` : ''}</p>
+  reset: () => openSheet(t`Alles löschen?`, `<p>${tanks.list.length > 1 ? t`Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen werden von diesem Gerät entfernt.` : t`Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt.`} ${t`Das lässt sich nicht rückgängig machen.`}${account.signedIn ? ` ${t`Dein Profil bleibt mit allen gesicherten Aquarien bestehen, du wirst hier nur abgemeldet.`}` : ''}</p>
     <button type="button" class="btn soft" data-act="backup">${t`Vorher sichern`}</button><button class="btn danger">${t`Endgültig löschen`}</button>`, () => { tanks.list.forEach((t) => forgetRemind(t.store)); Push.disable(); account.signOut(); tanks.clear(); showTank(); photos.clear().catch(() => toast(t`Die Fotos ließen sich nicht löschen.`)).finally(render); go('today'); }),
 };
 function effect() {
@@ -1834,17 +1673,15 @@ function watch(s) {
   s.subscribe((source) => {
     // Im Setup nicht neu zeichnen, solange dort getippt wird
     if (s === store && !(view === 'more' && source === 'local')) render();
-    // Was über das Profil kommt, soll auch ins Google Sheet, und umgekehrt
-    if (source === 'local' || source === 'cloud') queueSync(1500, s);
-    else account.soon();
+    account.soon();
     Push.soon();
   });
 }
 tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); account.refresh(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
+  if (document.visibilityState === 'visible') { if (!sheet.open) render(); leaveSheets(); account.refresh(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
 });
-addEventListener('online', () => { queueSync(100); account.refresh(); if (!account.signedIn) Push.soon(); });
+addEventListener('online', () => { leaveSheets(); account.refresh(); if (!account.signedIn) Push.soon(); });
 // iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
 // dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
 const probe = document.createElement('div');
@@ -1885,5 +1722,5 @@ if (!demo) {
   });
   account.start();
   Push.soon(100);
-  queueSync(100);
+  leaveSheets();
 }

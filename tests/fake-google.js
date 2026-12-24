@@ -1,6 +1,6 @@
-// Google Sheet und Drive als Attrappe: führt das echte Apps Script aus gas.js aus.
+// Google Sheet und Drive als Attrappe: führt das echte Apps Script aus sheet-script.js aus.
 import vm from 'node:vm';
-import { syncScript } from '../docs/js/gas.js';
+import { syncScript } from './sheet-script.js';
 
 export function fakeGoogle(key, { code = syncScript(key) } = {}) {
   const sheets = new Map();

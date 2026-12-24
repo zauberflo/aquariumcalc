@@ -18,7 +18,7 @@
 
 <h2>Kurz gesagt</h2>
 <ul>
-<li>Ohne Profil, Google Drive und Google Sheet bleiben deine Einträge und Fotos auf deinem Gerät.</li>
+<li>Ohne Profil und Google Drive bleiben deine Einträge und Fotos auf deinem Gerät.</li>
 <li>Mit einem Profil werden deine Aquarien auf dem Gerät verschlüsselt und dann in Frankfurt gespeichert. Der Schlüssel liegt beim Profil. Der Betreiber könnte sie deshalb technisch lesen.</li>
 <li>Fotos gehen nie an den Betreiber. Wenn du es einrichtest, liegen sie in deinem eigenen Google Drive.</li>
 <li>Dein Profil kannst du jederzeit selbst in der App löschen.</li>
@@ -31,7 +31,7 @@
 <p>AquaCalc liegt bei GitHub Pages (GitHub, Inc., USA). Beim Öffnen erfährt GitHub technische Daten des Aufrufs, vor allem IP-Adresse, Zeitpunkt und Browserkennung. GitHub speichert die IP-Adresse nach eigenen Angaben aus Sicherheitsgründen. Der Betreiber von AquaCalc bekommt davon keine Protokolle. Rechtsgrundlage ist das berechtigte Interesse, die App sicher bereitzustellen (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
 <h2>Daten auf deinem Gerät</h2>
-<p>Aquarien, Messwerte, Dosierungen, Tiere, Aufgaben, Notizen, ICP-Berichte, Fotos und Einstellungen liegen im Speicher deines Browsers. Dazu kommen, falls eingerichtet, die Schlüssel zu Profil, Google Drive und Google Sheet sowie eine Kopie der App, damit sie ohne Internet läuft. Ohne diese Speicherung funktioniert AquaCalc nicht. Sie bleibt, bis du die Daten im Setup oder die Websitedaten im Browser löschst. Fotos werden beim Hinzufügen verkleinert. Aufnahmeort und andere Metadaten werden dabei entfernt. ICP-Berichte liest AquaCalc auf dem Gerät aus.</p>
+<p>Aquarien, Messwerte, Dosierungen, Tiere, Aufgaben, Notizen, ICP-Berichte, Fotos und Einstellungen liegen im Speicher deines Browsers. Dazu kommen, falls eingerichtet, die Schlüssel zu Profil und Google Drive sowie eine Kopie der App, damit sie ohne Internet läuft. Ohne diese Speicherung funktioniert AquaCalc nicht. Sie bleibt, bis du die Daten im Setup oder die Websitedaten im Browser löschst. Fotos werden beim Hinzufügen verkleinert. Aufnahmeort und andere Metadaten werden dabei entfernt. ICP-Berichte liest AquaCalc auf dem Gerät aus.</p>
 
 <h2>Profil</h2>
 <p>Ein Profil ist freiwillig. Gesichert werden alle deine Aquarien mit Einträgen und Einstellungen, aber keine Fotos. Alles wird auf dem Gerät verschlüsselt und bei Cloud Firestore gespeichert, einem Dienst von Google, am Standort Frankfurt. Google sieht dabei IP-Adressen, Zeitpunkte sowie Anzahl und Größe der Datensätze. Rechtsgrundlage ist die Bereitstellung dieser Funktion (Art. 6 Abs. 1 lit. b DSGVO).</p>
@@ -46,13 +46,13 @@
 <p>AquaCalc kann dort nur Dateien sehen, ändern und löschen, die es selbst angelegt hat. Außerdem liest die App die E-Mail-Adresse deines Google-Kontos, um dir zu zeigen, welches verbunden ist, und um dich dort wieder anzumelden. Der Zugang und diese Adresse werden nur auf deinem Gerät gespeichert. Der Zugang gilt etwa eine Stunde. AquaCalc hält sich bei Daten aus Google-Diensten an die <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a> einschließlich der Regeln zur eingeschränkten Nutzung („Limited Use“).</p>
 <p>Löschst du ein Foto in AquaCalc, kommt es in den Papierkorb deines Google Drive. Trennst du die Verbindung, bleiben die Fotos dort, bis du sie selbst löschst. Den Zugriff entziehst du in deinem <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">Google-Konto</a>. Für dein Google Drive gilt die Datenschutzerklärung von Google. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
 
-<h2>Abgleich mit deinem Google Sheet</h2>
-<p>Auch das ist freiwillig. Dafür richtest du in deinem eigenen Google-Konto ein Skript ein. Einträge, Einstellungen und Fotos gehen direkt von deinem Gerät in dein Google Sheet und dein Google Drive. Der Betreiber hat darauf keinen Zugriff.</p>
+<h2>Früherer Abgleich mit deinem Google Sheet</h2>
+<p>Diesen Abgleich gibt es nicht mehr. Ist dein Gerät noch mit einem Google Sheet verbunden, holt AquaCalc beim Öffnen noch einmal Einträge, Einstellungen und fehlende Fotos direkt von dort und trennt dann die Verbindung. Der Betreiber hat darauf keinen Zugriff. Sheet, Skript und Fotos bleiben in deinem Google-Konto, bis du sie selbst löschst.</p>
 
 <h2>Mitteilungen</h2>
 <p>Mitteilungen sind freiwillig. Schaltest du sie ein, erzeugt dein Browser eine Empfangsadresse beim Dienst seines Herstellers (zum Beispiel Apple, Google, Mozilla oder Microsoft). AquaCalc gibt sie an den Mitteilungsdienst des Betreibers weiter. Er läuft bei Cloudflare, Inc. (USA), seine Datenbank liegt in der EU.</p>
 <p>Dein Gerät bereitet die Mitteilungen im Voraus vor und verschlüsselt sie. Der Mitteilungsdienst speichert die Empfangsadresse, die verschlüsselten Mitteilungen, ihre Sendezeiten, den Zeitpunkt der letzten Meldung deines Geräts und welche Geräte zusammengehören. <b>Deine Aufgaben und dein Profil kennt er nicht</b>, nur dein Gerät kann die Mitteilungen lesen. Cloudflare verarbeitet beim Aufruf außerdem deine IP-Adresse, der Betreiber zeichnet sie nicht auf.</p>
-<p>Schaltest du die Mitteilungen in AquaCalc aus, löscht der Dienst alles zu diesem Gerät. Meldet sich ein Gerät 400 Tage lang nicht, wird es ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Hattest du Mitteilungen früher über dein Google Sheet eingeschaltet, verschickt sie dein Skript in deinem Google-Konto, bis du sie in AquaCalc neu einschaltest.</p>
+<p>Schaltest du die Mitteilungen in AquaCalc aus, löscht der Dienst alles zu diesem Gerät. Meldet sich ein Gerät 400 Tage lang nicht, wird es ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Hattest du Mitteilungen früher über dein Google Sheet eingeschaltet, meldet AquaCalc dein Gerät dort beim Trennen ab.</p>
 
 <h2>Übermittlung in die USA</h2>
 <p>Google verarbeitet Daten für Firestore und Firebase Authentication im Auftrag des Betreibers, Cloudflare für die Mitteilungen. Bei Google, Cloudflare und GitHub können Daten in die USA gelangen. Google und Cloudflare sind nach eigenen Angaben nach dem Datenschutzrahmen EU-USA zertifiziert. Mehr dazu bei <a href="https://firebase.google.com/support/privacy?hl=de" rel="noopener noreferrer">Firebase</a>, <a href="https://policies.google.com/privacy?hl=de" rel="noopener noreferrer">Google</a>, <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noopener noreferrer">Cloudflare</a> und <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub</a>.</p>

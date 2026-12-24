@@ -59,7 +59,7 @@ test('Englische Texte setzen dieselben Werte ein und enthalten kein Deutsch', ()
 });
 
 test('Außerhalb von t`…` steht kein deutscher Text mit Umlaut', () => {
-  for (const f of files.filter((x) => !['gas.js', 'icp.js', 'legacy.js', 'photos.js', 'species.js', 'i18n.js', 'webpush.js'].includes(x))) {
+  for (const f of files.filter((x) => !['icp.js', 'legacy.js', 'photos.js', 'species.js', 'i18n.js', 'webpush.js'].includes(x))) {
     let code = read(f).replace(/^\s*\/\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '').replace(/(^|\s)\/\/ .*$/gm, '').replace(/\/\*.*?\*\//g, '');
     for (let last; last !== code;) { last = code; code = code.replace(/(?<![\p{L}\w$.])t`(?:[^`$]|\$(?!\{)|\$\{[^`{}]*\})*`/gu, 'X'); }
     assert.deepEqual(code.split('\n').filter((l) => /[äöüß„]/i.test(l)), [], f);
