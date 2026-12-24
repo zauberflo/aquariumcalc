@@ -151,7 +151,7 @@ export function createDrive({ clientId, storage = globalThis.localStorage, fetch
             });
           } else data.done[p.id] = p.updatedAt;
         }
-        for (const id of photos.missing(theirs, t.id).down) {
+        for (const id of photos.missing(theirs, t.id)) {
           const r = remote.get(id);
           jobs.push(async () => { await photos.receive(r, await download(r.ref), t.id); data.done[id] = r.updatedAt; });
         }

@@ -1,5 +1,5 @@
-// Fotos liegen verkleinert in der IndexedDB dieses Geräts. Beim Abgleich reisen die Bilder einzeln über
-// Google Drive (sync.js), die Angaben dazu im Sheet. Es gewinnt die neuere Fassung (updatedAt).
+// Fotos liegen verkleinert in der IndexedDB dieses Geräts. Beim Abgleich reisen Bilder und Angaben über
+// Google Drive (drive.js). Es gewinnt die neuere Fassung (updatedAt).
 // Gelöschte Fotos bleiben als Markierung ohne Bild erhalten, damit der Abgleich sie nicht zurückholt.
 import { isIsoDate } from './calc.js';
 import { MAIN } from './tanks.js';
@@ -147,7 +147,7 @@ export function createPhotos({ memory = false } = {}) {
         const known = r && [...all, ...gone].find((p) => p.id === r.id);
         if (!known || known.tank !== id) continue;
         const same = !!known.deleted === (raw.deleted === true) && ['owner', 'date', 'text', 'updatedAt'].every((k) => known[k] === r[k]);
-        // Bei gleichem Stand gilt das Sheet, sonst blieben zwei Geräte dauerhaft verschieden
+        // Bei gleichem Stand gilt die Gegenseite, sonst blieben zwei Geräte dauerhaft verschieden
         if (same || r.updatedAt < known.updatedAt) continue;
         await modify(r.id, (p) => {
           if (!p || p.updatedAt > r.updatedAt) return null;
@@ -156,19 +156,14 @@ export function createPhotos({ memory = false } = {}) {
         });
       }
     },
-    /** Welche Bilder fehlen im Drive (up), welche hier (down)? */
+    /** Kennungen der Bilder, die hier fehlen */
     missing(list, id) {
-      const remote = new Map(list.map((p) => [p?.id, p]));
       const here = new Map([...all, ...gone].map((p) => [p.id, p]));
-      return {
-        up: all.filter((p) => p.tank === id && remote.has(p.id) && !remote.get(p.id).deleted && !remote.get(p.id).file).map((p) => p.id),
-        down: list.filter((p) => {
-          const own = here.get(p?.id);
-          return p?.file && !p.deleted && cleanPhoto(p) && (!own || (own.deleted && own.tank === id && own.updatedAt < p.updatedAt));
-        }).map((p) => p.id),
-      };
+      return list.filter((p) => {
+        const own = here.get(p?.id);
+        return p?.file && !p.deleted && cleanPhoto(p) && (!own || (own.deleted && own.tank === id && own.updatedAt < p.updatedAt));
+      }).map((p) => p.id);
     },
-    async jpeg(id) { const b = await api.blob(id); return b ? toBase64(b) : ''; },
     /** Speichert ein heruntergeladenes Foto (Base64 oder Blob), außer es wurde inzwischen hier gelöscht oder ist schon da. */
     async receive(raw, jpeg, id) {
       const r = cleanPhoto(raw);

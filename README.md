@@ -1,10 +1,30 @@
 # AquaCalc
 
-App für Riffaquarien: berechnet aus KH- und Calcium-Messungen den Verbrauch und die
-gemeinsame Tagesdosis für Zwei-Komponenten-Lösungen (Oceamo Duo). Läuft im Browser, lässt sich
-auf dem Homescreen installieren und funktioniert offline.
+Riffaquarium im Griff: Wasserwerte, Dosierung, Aufgaben, Tiere und Fotos in einer App. Kostenlos, läuft im Browser,
+lässt sich auf dem Homescreen installieren und funktioniert offline.
 
-Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
+**[App öffnen](https://zauberflo.github.io/aquariumcalc/docs/)** · [Mit Beispieldaten ansehen](https://zauberflo.github.io/aquariumcalc/docs/?demo)
+
+- **Dosierung:** berechnet aus den Messungen den Verbrauch und die Tagesdosis. Je Aquarium wählbar: gleiche Mengen (z. B. Oceamo Duo), jede Lösung einzeln mit Magnesium (z. B. Balling Light), eine Lösung für alles (z. B. All-For-Reef), dazu oder allein Kalkreaktor oder Kalkwasser.
+- **Wasserwerte:** Verlauf von KH, Calcium, Magnesium, Nitrat, Phosphat, Salinität, Temperatur und pH.
+- **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
+- **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
+- **Aufgaben:** mit Mitteilungen, auch wenn die App geschlossen ist.
+- **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
+- **Mehrere Aquarien**, jedes mit eigenen Daten.
+- **Deutsch und Englisch.**
+
+Ohne Anmeldung bleiben alle Einträge auf dem Gerät. Wer mehrere Geräte nutzt, kann freiwillig dazunehmen:
+
+- **Profil** (E-Mail und Passwort): sichert alle Aquarien verschlüsselt und gleicht sie ab.
+- **Google Drive:** legt Fotos im eigenen Drive ab.
+
+*AquaCalc is a free reef tank app in German and English: water parameters, dosing, ICP reports, reminders, livestock and photos. It works offline and without an account.*
+
+## Entwicklung
+
+Die App liegt in `docs/` und braucht keinen Build-Schritt. Profil und Google Drive laufen über Google, Mitteilungen über
+einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter.
 
 - **Veröffentlichen:** GitHub Pages aus `main`, Ordner `/ (root)`. `index.html` leitet zur App in `docs/` weiter.
 - **Lokal starten:** `npm start`, dann <http://localhost:8080>. Mit `?demo` gibt es Beispieldaten.
@@ -13,6 +33,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | Datei | Aufgabe |
 |---|---|
 | `docs/js/calc.js` | Rechenlogik, reine Funktionen |
+| `docs/js/dosing.js` | Dosiersysteme zur Auswahl, Bedarf nach Herstellerangaben mit Quelle |
 | `docs/js/reef.js` | Weitere Wasserwerte, Messgeräte (z. B. Hanna HI736), Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
@@ -25,7 +46,7 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
 | `docs/js/tanks.js` | Mehrere Aquarien: je eigener Speicherstand, Sicherung und Einlesen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
-| `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
+| `docs/js/sheet.js` | Abschied vom früheren Abgleich über ein Google Sheet: ein letztes Mal abholen, dann trennen |
 | `docs/js/push.js`, `webpush.js` | Mitteilungen: Anmeldung und Abgleich mit dem Dienst, Zeitplan und Verschlüsselung |
 | `push-service/` | Mitteilungsdienst bei Cloudflare |
 | `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
@@ -54,22 +75,25 @@ kommen in der Sprache des Geräts, ihre Texte stehen in `webpush.js`.
 ## Rechnung
 
 `Verbrauch = Pumpe + Einzelgaben − Wertänderung × ml pro Einheit`, zwischen den letzten zwei
-Messtagen. Einzelgaben gelten als nach der Messung des Tages gegeben.
+Messtagen, bei Magnesium über bis zu 28 Tage. Einzelgaben gelten als nach der Messung des Tages gegeben.
+
+Kalkreaktor und Kalkwasser laufen als Grundversorgung mit: Der berechnete Verbrauch ist dann das, was daneben noch fehlt.
+Nach einem Wechsel des Dosiersystems oder einer Umstellung des Reaktors zählen nur Messungen ab diesem Tag.
+Der Reaktor liefert `Auslauf (l/Tag) × (KH im Auslauf − KH im Becken) ÷ Volumen`, dazu etwa 7,2 mg/l Calcium je dKH.
 
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
 PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
 
-Fotos: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem Ordner in Google Drive. Sie
-reisen einzeln (`photoput`, `photoget`), nachdem `sync` die Listen verglichen hat. Antwortet `sync` ohne
-`photos`, läuft im Sheet noch die ältere Fassung des Skripts, und nur die Einträge gleichen sich ab.
+Früheres Google Sheet: Geräte, die noch damit verbunden sind, holen beim Öffnen Einträge, Einstellungen und fehlende Fotos, melden
+dort ihre Mitteilungen ab und trennen sich. Klappt das nicht, bleibt die Verbindung, und das Setup zeigt eine Karte dazu.
+Neu verbinden lässt sich ein Sheet nicht mehr. `tests/sheet-script.js` enthält die letzte Fassung des Skripts für die Tests.
 
 Mitteilungen: Jedes Gerät berechnet für bis zu 60 fällige Tage im Voraus, was es melden soll, verschlüsselt das nach RFC 8291
 und gibt es an den Dienst in `push-service/`. Der verschickt es zur richtigen Minute und kann es nicht lesen. Geräte desselben
 Profils teilen sich einen Raum, dessen Kennung aus dem Schlüssel des Profils abgeleitet ist, und schreiben auch füreinander.
 Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
 
-Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
-damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.
+Tiere, Aufgaben und Notizen tragen ihren Text in `data`.
 
 ## Profile einrichten (Firebase)
 
@@ -83,7 +107,7 @@ Der kostenlose Spark-Tarif genügt, eine Zahlungsart ist nicht nötig.
 
 Je Aquarium liegt ein verschlüsselter Datensatz unter `vaults/<Kennung>/tanks`. Der Schlüssel steht in `profiles/<uid>`, damit
 „Passwort vergessen“ funktioniert. Wer das Firebase-Projekt verwaltet, kann die Sicherungen deshalb technisch lesen. So steht es auch in der Datenschutzerklärung.
-Fotos sind nicht dabei. Ein bestehender Abgleich mit einem Google Sheet läuft daneben weiter.
+Fotos sind nicht dabei.
 
 ## Google Drive für Fotos einrichten
 

@@ -4,7 +4,6 @@ import * as R from '../docs/js/reef.js';
 import * as C from '../docs/js/calc.js';
 import * as I from '../docs/js/icp.js';
 import { cleanEntry, cleanSettings, DEFAULTS } from '../docs/js/store.js';
-import { call } from '../docs/js/sync.js';
 
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} statt ${b}`);
 
@@ -82,14 +81,6 @@ test('Neue Einträge verändern die Dosierrechnung nicht', () => {
   const more = [...base, e('m', 'mg', '2026-11-01', 1300), e('a', 'doc', '2025-01-01', 2), e('n', 'doc', '2026-12-05', 50), e('r', 'doc', '2027-01-01', 7)];
   assert.deepEqual(C.recommend(more, S, '2026-12-12'), C.recommend(base, S, '2026-12-12'));
   assert.deepEqual(C.newDose(more, '2026-12-11', 12), C.newDose(base, '2026-12-11', 12));
-});
-
-test('Texte überstehen die festen Spalten des Google-Skripts', async () => {
-  const e = cleanEntry({ id: 'a:1', type: 'a', param: 'doc', date: '2026-01-01', value: 2, data: { name: 'Doktor "Blau"', group: 'fish' }, updatedAt: 3 });
-  const columns = async (_u, o) => ({ json: async () => ({ ok: true, entries: JSON.parse(o.body).entries
-    .map(({ id, type, param, date, value, updatedAt }) => ({ id, type, param, date, value, updatedAt, deleted: false })) }) });
-  const res = await call({ url: 'x', key: 'k' }, { action: 'sync', entries: [e] }, columns);
-  assert.deepEqual(cleanEntry(res.entries[0]), e);
 });
 
 test('Messgeräte: Anzeige umrechnen, dann Referenzkorrektur', () => {

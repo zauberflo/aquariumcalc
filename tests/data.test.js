@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { createStore } from '../docs/js/store.js';
 import { convertLegacy, detectTable, parseCsv } from '../docs/js/legacy.js';
-import { syncScript } from '../docs/js/gas.js';
-import { call, isScriptUrl, newKey, pairingCode, readPairingCode } from '../docs/js/sync.js';
 
 const memory = () => {
   const m = new Map();
@@ -44,64 +41,4 @@ test('Speicher: defekte Daten werden beiseitegelegt', () => {
   storage.setItem('aquacalc.v1', '{kaputt');
   assert.equal(createStore({ storage }).broken, true);
   assert.equal(storage.getItem('aquacalc.v1.defekt'), '{kaputt');
-});
-
-test('Kopplungscode', () => {
-  const c = { url: 'https://script.google.com/macros/s/AKfy-c_1/exec', key: newKey() };
-  assert.deepEqual(readPairingCode(pairingCode(c)), c);
-  assert.equal(isScriptUrl('https://example.com/macros/s/x/exec'), false);
-  assert.equal(readPairingCode('AC1.xxx'), null);
-});
-
-// Minimaler Nachbau der Google-Dienste
-function fakeGoogle(key, sheets = {}) {
-  const make = (name) => {
-    const rows = sheets[name];
-    return {
-      getLastRow: () => rows.length,
-      getMaxRows: () => 1000,
-      getDataRange: () => ({ getValues: () => structuredClone(rows) }),
-      getRange: (r, c) => {
-        const range = {
-          getValue: () => rows[r - 1]?.[c - 1] ?? '',
-          setNumberFormat: () => range,
-          setValue: (v) => { (rows[r - 1] ??= [])[c - 1] = v; return range; },
-          setValues: (v) => { v.forEach((row, i) => { rows[r - 1 + i] = structuredClone(row); }); return range; },
-        };
-        return range;
-      },
-    };
-  };
-  const ss = {
-    getSheetByName: (n) => (sheets[n] ? make(n) : null),
-    insertSheet: (n) => { sheets[n] = []; return make(n); },
-    getSpreadsheetTimeZone: () => 'Europe/Vienna',
-  };
-  const ctx = vm.createContext({
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    ContentService: { MimeType: { JSON: 1 }, createTextOutput: (t) => ({ setMimeType: () => t }) },
-    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) },
-  });
-  vm.runInContext(syncScript(key), ctx);
-  return async (_url, opt) => ({ json: async () => JSON.parse(ctx.doPost({ postData: { contents: opt.body } })) });
-}
-
-test('Abgleich zweier Geräte über das Skript', async () => {
-  const key = newKey();
-  const google = fakeGoogle(key, { KH: parseCsv(KH) });
-  const conf = { url: 'x', key };
-  const a = createStore({ storage: memory() });
-  const b = createStore({ storage: memory() });
-  const sync = async (s) => s.merge(await call(conf, { action: 'sync', ...s.payload() }, google), 'sync');
-  a.save([{ type: 'm', param: 'kh', date: '2026-12-01', value: 7 }, { type: 'x', param: 'ca', date: '2026-12-02', value: 5 }]);
-  a.saveSettings({ volume: 300 });
-  await sync(a); await sync(b);
-  assert.equal(b.entries.length, 2);
-  assert.equal(b.settings.volume, 300);
-  b.remove(['m:kh:2026-12-01']);
-  await sync(b); await sync(a);
-  assert.deepEqual(a.entries.map((e) => e.type), ['x']);
-  assert.equal((await call(conf, { action: 'legacy' }, google)).kh.length, 5);
-  await assert.rejects(call({ ...conf, key: 'falsch' }, { action: 'sync' }, google), /Schlüssel/);
 });
