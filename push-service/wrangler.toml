@@ -1,0 +1,23 @@
+# Mitteilungsdienst von AquaCalc (Cloudflare Workers, kostenloser Tarif). Einrichtung: siehe README im Hauptverzeichnis.
+name = "aquacalc-push"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+ORIGIN = "https://zauberflo.github.io"
+CONTACT = "https://zauberflo.github.io/aquariumcalc/"
+
+# Mit Rechtsraum EU angelegt, das lässt sich später nicht ändern
+[[d1_databases]]
+binding = "DB"
+database_name = "aquacalc-push"
+database_id = "HIER-DIE-ID-EINTRAGEN"
+
+# Keine Protokolle: Sie enthielten IP-Adressen
+[observability]
+enabled = false

@@ -109,6 +109,7 @@ export function sameTank(a, b) {
 export function createCloud({ server, tanks, storage = globalThis.localStorage, hooks }) {
   const state = load();
   let problem = ''; // '', 'offline', 'denied', 'big' oder 'error'
+  let fresh = false; // Stand der anderen Geräte seit dem Start der App geholt?
 
   function load() {
     try {
@@ -195,6 +196,7 @@ export function createCloud({ server, tanks, storage = globalThis.localStorage, 
       v.gone = v.gone.filter((uid) => remote.has(uid));
       save();
       if (changed) hooks.changed();
+      fresh = true;
     }
     let big = false;
     while (uids.length) {
@@ -260,6 +262,8 @@ export function createCloud({ server, tanks, storage = globalThis.localStorage, 
     state, save, sync, pending,
     trouble: () => problem,
     get busy() { return !!running; },
+    /** Ist hier alles bekannt, was die anderen Geräte gesichert haben? */
+    get current() { return fresh && ['', 'big'].includes(problem); },
     /** Nach einer Eingabe: kurz sammeln, dann sichern. */
     soon() {
       if (!state.vault) return;
@@ -273,7 +277,7 @@ export function createCloud({ server, tanks, storage = globalThis.localStorage, 
     /** Startet die Sicherung auf diesem Gerät und führt beide Seiten zusammen. */
     async start(secret, mail) {
       state.wait = null;
-      if (state.vault?.secret === secret) state.vault.mail = mail; else state.vault = { secret, mail, at: 0, base: {}, gone: [] };
+      if (state.vault?.secret === secret) state.vault.mail = mail; else { state.vault = { secret, mail, at: 0, base: {}, gone: [] }; fresh = false; }
       problem = '';
       save();
       await sync(true);
