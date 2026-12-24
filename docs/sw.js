@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v15';
+const CACHE = 'aquacalc-v17';
 const FILES = ['./', 'style.css', 'datenschutz.html', 'privacy.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'drive', 'en', 'exif', 'firebase-config', 'gas', 'i18n', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'species.en', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
+  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'drive', 'en', 'exif', 'firebase-config', 'gas', 'i18n', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'species.en', 'store', 'sync', 'tanks', 'tools', 'viewer', 'webpush'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -34,7 +34,7 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-// Mitteilungen über fällige Aufgaben, verschickt vom Skript im Google Sheet
+// Mitteilungen über fällige Aufgaben, verschickt von push-service/
 self.addEventListener('push', (e) => {
   if (e.notification) return; // iOS ab 18.4 zeigt sie selbst an
   let n = {};

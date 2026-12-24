@@ -23,11 +23,9 @@ function unpack(e) {
   try { return { ...e, param: 'doc', data: JSON.parse(e.param) }; } catch { return e; }
 }
 
-export const ERRORS = {
+const ERRORS = {
   key: t`Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.`,
   drive: t`Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „einrichten“ ausführen, in älteren Fassungen heißt es „fotosErlauben“.`,
-  remind: t`Das Skript darf noch keine Mitteilungen verschicken. Im Apps Script einmal „einrichten“ ausführen und den Zugriff bestätigen.`,
-  push: t`Der Mitteilungsdienst hat abgelehnt. Schalte die Mitteilungen aus und wieder ein.`,
   action: t`Im Sheet läuft noch eine ältere Fassung des Skripts.`,
 };
 

@@ -26,7 +26,8 @@ Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
 | `docs/js/tanks.js` | Mehrere Aquarien: je eigener Speicherstand, Sicherung und Einlesen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/gas.js`, `sync.js` | Apps Script fürs eigene Google Sheet und der Abgleich damit |
-| `docs/js/push.js` | Mitteilungen: Anmeldung dieses Geräts beim Mitteilungsdienst |
+| `docs/js/push.js`, `webpush.js` | Mitteilungen: Anmeldung und Abgleich mit dem Dienst, Zeitplan und Verschlüsselung |
+| `push-service/` | Mitteilungsdienst bei Cloudflare |
 | `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
 | `docs/js/account.js`, `cloud.js`, `crypt.js` | Profil über Firebase, verschlüsselte Sicherung und Abgleich aller Aquarien |
 | `docs/js/drive.js` | Fotos im eigenen Google Drive |
@@ -47,8 +48,8 @@ AquaCalc richtet sich nach der Sprache des Geräts: Deutsch, sonst Englisch. Ums
 ersten Start; die Wahl gilt für das Gerät. Selbst Eingegebenes wird nicht übersetzt.
 
 Im Code steht der deutsche Text als ``t`Neues Aquarium` ``. Er ist der Schlüssel zur englischen Fassung in `en.js`,
-Werte heißen dort `{0}`, `{1}`. `npm test` meldet fehlende und überflüssige Übersetzungen. Mitteilungen kommen auf
-Englisch, sobald im Sheet die aktuelle Fassung des Skripts läuft.
+Werte heißen dort `{0}`, `{1}`. `npm test` meldet fehlende und überflüssige Übersetzungen. Mitteilungen
+kommen in der Sprache des Geräts, ihre Texte stehen in `webpush.js`.
 
 ## Rechnung
 
@@ -62,10 +63,10 @@ Fotos: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem 
 reisen einzeln (`photoput`, `photoget`), nachdem `sync` die Listen verglichen hat. Antwortet `sync` ohne
 `photos`, läuft im Sheet noch die ältere Fassung des Skripts, und nur die Einträge gleichen sich ab.
 
-Mitteilungen: Jedes Gerät meldet sich mit einem eigenen Schlüsselpaar bei Web Push an und gibt die Anmeldung beim
-Abgleich an das Skript (`remind`). Dort prüft `erinnern` stündlich die fälligen Aufgaben und verschickt die Mitteilung
-selbst, verschlüsselt nach RFC 8291 und unterschrieben nach RFC 8292. Apps Script kennt weder P-256 noch AES-GCM, deshalb
-stehen beide in `gas.js`. Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
+Mitteilungen: Jedes Gerät berechnet für bis zu 60 fällige Tage im Voraus, was es melden soll, verschlüsselt das nach RFC 8291
+und gibt es an den Dienst in `push-service/`. Der verschickt es zur richtigen Minute und kann es nicht lesen. Geräte desselben
+Profils teilen sich einen Raum, dessen Kennung aus dem Schlüssel des Profils abgeleitet ist, und schreiben auch füreinander.
+Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`. Beim Abgleich reist er in der Spalte `param`,
 damit ein schon eingerichtetes Apps Script nicht erneuert werden muss.
@@ -94,6 +95,17 @@ Fotos sind nicht dabei. Ein bestehender Abgleich mit einem Google Sheet läuft d
 
 Ohne eigenen Server gibt Google den Zugang nur für etwa eine Stunde. Danach braucht es einen Tipp in der App.
 Google rät von diesem Weg ab und empfiehlt den Code-Ablauf, der aber einen Server mit einem Geheimnis voraussetzt.
+
+## Mitteilungsdienst einrichten (Cloudflare)
+
+Der kostenlose Tarif genügt, eine Zahlungsart ist nicht nötig. Er bricht bei zu viel Last ab, statt etwas zu berechnen.
+
+1. Datenbank anlegen, der Rechtsraum lässt sich später nicht ändern: `npx wrangler d1 create aquacalc-push --jurisdiction eu`
+2. Die ausgegebene `database_id` in `push-service/wrangler.toml` eintragen.
+3. In `push-service/`: `npx wrangler deploy`
+4. Die Adresse als `pushUrl` in `docs/js/firebase-config.js` und in der CSP von `docs/index.html` eintragen.
+
+Tabellen und Schlüsselpaar legt der Dienst beim ersten Aufruf selbst an. Geht die Datenbank verloren, müssen alle ihre Mitteilungen neu einschalten.
 
 ## Emulatoren
 
