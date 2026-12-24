@@ -1,6 +1,7 @@
 // Mitteilungen auf diesem Gerät: Anmeldung beim Mitteilungsdienst des Browsers (Web Push).
 // Verschickt werden sie vom Skript im Google Sheet, auch wenn die App geschlossen ist.
 // Alle Aquarien eines Geräts teilen sich eine Anmeldung, jedes Sheet bekommt eine Kopie.
+import { lang, t } from './i18n.js';
 const KEY = 'aquacalc.push';
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const unb64 = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
@@ -30,7 +31,8 @@ export function payload(tank) {
   const url = new URL('./', location.href);
   url.search = new URLSearchParams({ aquarium: tank });
   return { id: p.id, endpoint: p.endpoint, p256dh: p.p256dh, auth: p.auth, pub: p.pub, priv: p.priv, hour: p.hour,
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone, url: url.href };
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone, url: url.href,
+    lang: lang === 'de' ? undefined : lang }; // Deutsch bleibt ohne Angabe, so gilt eine bestehende Anmeldung unverändert weiter
 }
 export const offPayload = () => (read().id ? { id: read().id, off: true } : null);
 
@@ -52,10 +54,10 @@ async function subscribe() {
 /** Muss direkt aus einem Tipp heraus laufen, sonst fragt iOS nicht. */
 export async function enable(at) {
   if (await Notification.requestPermission() !== 'granted') {
-    throw new Error('Mitteilungen sind für AquaCalc nicht erlaubt. Erlaube sie in den Einstellungen des Geräts oder Browsers.');
+    throw new Error(t`Mitteilungen sind für AquaCalc nicht erlaubt. Erlaube sie in den Einstellungen des Geräts oder Browsers.`);
   }
   let sub;
-  try { sub = await subscribe(); } catch { throw new Error('Die Anmeldung für Mitteilungen hat nicht geklappt. Prüfe das Internet und versuche es noch einmal.'); }
+  try { sub = await subscribe(); } catch { throw new Error(t`Die Anmeldung für Mitteilungen hat nicht geklappt. Prüfe das Internet und versuche es noch einmal.`); }
   write({ ...sub, id: read().id ?? crypto.randomUUID(), hour: at, on: true });
 }
 

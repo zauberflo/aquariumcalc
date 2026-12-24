@@ -4,9 +4,8 @@ import { createCloud, createServer } from './cloud.js';
 import { newSecret } from './crypt.js';
 import { createDrive } from './drive.js';
 import * as config from './firebase-config.js';
-import { lang, t } from './i18n.js';
+import { lang, locale, t } from './i18n.js';
 
-const LOCALE = { de: 'de-AT', en: 'en-GB' }[lang];
 export const privacyPage = lang === 'en' ? 'privacy.html' : 'datenschutz.html';
 
 /**
@@ -28,7 +27,7 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
   const drive = driveClientId ? createDrive({ clientId: driveClientId }) : null;
 
   // --- Profil -----------------------------------------------------------
-  const when = (ms) => new Date(ms).toLocaleString(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const when = (ms) => new Date(ms).toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   function vaultText() {
     const v = cloud.state.vault;
     if (!v) return '';

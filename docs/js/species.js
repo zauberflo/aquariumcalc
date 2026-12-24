@@ -4,6 +4,8 @@
 //        Anlage 5 (Stand 2017), nach Familie und Größe. Nur für Fische.
 // care = 1 einfach, 2 mittel, 3 anspruchsvoll.  only = Gruppe, von der nur ein Tier ins Becken soll.
 // nips = geht eventuell an Korallen oder andere Wirbellose.
+import { EN } from './en.js';
+import { lang, t, tr } from './i18n.js';
 const fish = (de, la, size, min, care, text, more = {}) => ({ de, la, group: 'fish', size, min, care, text, ...more });
 const coral = (de, la, kind, light, flow, care, text) => ({ de, la, group: 'coral', kind, light, flow, care, text });
 const other = (de, la, care, text, more = {}) => ({ de, la, group: 'other', care, text, ...more });
@@ -86,18 +88,19 @@ const LIST = [
   other('Kleine Riesenmuschel', 'Tridacna maxima', 3, 'Braucht sehr viel Licht und Calcium.'),
   other('Schuppige Riesenmuschel', 'Tridacna squamosa', 2, 'Etwas genügsamer als Tridacna maxima, wird deutlich größer.'),
 ];
-export const SPECIES = LIST.map((s) => ({ ...s, id: s.la.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-$/, '') }));
+// de ist die Kennung für die Übersetzung, name der angezeigte Name
+export const SPECIES = LIST.map((s) => ({ ...s, name: tr(s.de), text: tr(s.text), ...(s.kind && { kind: tr(s.kind), light: tr(s.light), flow: tr(s.flow) }), id: s.la.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-$/, '') }));
 const byId = new Map(SPECIES.map((s) => [s.id, s]));
 export const speciesById = (id) => byId.get(id) ?? null;
 
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 export function searchSpecies(query, group = '') {
   const words = plain(query).split(/\s+/).filter(Boolean);
-  return SPECIES.filter((s) => (!group || s.group === group) && words.every((w) => plain(`${s.de} ${s.la} ${s.kind ?? ''}`).includes(w)))
-    .sort((a, b) => a.de.localeCompare(b.de, 'de'));
+  return SPECIES.filter((s) => (!group || s.group === group) && words.every((w) => plain(`${s.name} ${s.la} ${s.kind ?? ''}`).includes(w)))
+    .sort((a, b) => a.name.localeCompare(b.name, lang));
 }
-/** Findet die Art zu einem frei eingegebenen Namen (deutsch oder lateinisch, exakt). */
-export const matchSpecies = (name) => SPECIES.find((s) => [s.de, s.la].some((n) => plain(n) === plain(name.trim()))) ?? null;
+/** Findet die Art zu einem frei eingegebenen Namen (deutsch, lateinisch oder englisch, exakt). */
+export const matchSpecies = (name) => SPECIES.find((s) => [s.de, s.la, EN[s.de]].some((n) => plain(n) === plain(name.trim()))) ?? null;
 
 /**
  * Hinweise für dieses Becken. animals = lebende Tiere [{id, value, data:{art, group}}];
@@ -106,12 +109,12 @@ export const matchSpecies = (name) => SPECIES.find((s) => [s.de, s.la].some((n) 
 export function speciesWarnings(sp, { volume, animals, self = null, count = 1 }) {
   const out = [];
   const others = animals.filter((a) => a.id !== self);
-  if (sp.min > volume) out.push(`Dein Becken hat ${volume} Liter, der Richtwert für diese Art sind ${sp.min} Liter.`);
+  if (sp.min > volume) out.push(t`Dein Becken hat ${volume} Liter, der Richtwert für diese Art sind ${sp.min} Liter.`);
   if (sp.only) {
     const rivals = others.filter((a) => speciesById(a.data.art)?.only === sp.only);
-    if (rivals.length || count > 1) out.push(`Mehrere ${sp.only} in einem Becken streiten meist heftig.`);
+    if (rivals.length || count > 1) out.push(t`Mehrere ${tr(sp.only)} in einem Becken streiten meist heftig.`);
   }
-  if (sp.nips && others.some((a) => a.data.group === 'coral')) out.push('Geht eventuell an Korallen oder andere Wirbellose. Beobachten.');
-  if (sp.care === 3) out.push('Anspruchsvoll, nur mit Erfahrung.');
+  if (sp.nips && others.some((a) => a.data.group === 'coral')) out.push(t`Geht eventuell an Korallen oder andere Wirbellose. Beobachten.`);
+  if (sp.care === 3) out.push(t`Anspruchsvoll, nur mit Erfahrung.`);
   return out;
 }

@@ -1,5 +1,6 @@
 // Verlaufsdiagramm: eine Linie, Wunschwert als Referenz, Ablesen per Finger, Maus oder Pfeiltasten.
 import { daysBetween } from './calc.js';
+import { t } from './i18n.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs, text) => {
@@ -31,7 +32,7 @@ export function lineChart(box, { points, target, band, minSpan, color, label, fm
   const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
 
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, tabindex: 0, role: 'img',
-    'aria-label': `${label}: ${points.length} Messungen, zuletzt ${fmt(points.at(-1).value)}. Pfeiltasten zum Ablesen, Liste im Logbuch.` });
+    'aria-label': t`${label}: ${points.length} Messungen, zuletzt ${fmt(points.at(-1).value)}. Pfeiltasten zum Ablesen, Liste im Logbuch.` });
   if (band) svg.append(el('rect', { x: L, width: W - L - R, y: y(band[1]), height: y(band[0]) - y(band[1]), class: 'band' }));
   for (const t of ticks(lo, hi)) {
     svg.append(el('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: 'grid' }),

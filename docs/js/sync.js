@@ -1,4 +1,5 @@
 // Abgleich mit dem Apps Script im eigenen Google Sheet.
+import { t } from './i18n.js';
 const URL_RE = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/;
 const CODE = 'AC1.';
 
@@ -23,11 +24,11 @@ function unpack(e) {
 }
 
 export const ERRORS = {
-  key: 'Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.',
-  drive: 'Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „einrichten“ ausführen, in älteren Fassungen heißt es „fotosErlauben“.',
-  remind: 'Das Skript darf noch keine Mitteilungen verschicken. Im Apps Script einmal „einrichten“ ausführen und den Zugriff bestätigen.',
-  push: 'Der Mitteilungsdienst hat abgelehnt. Schalte die Mitteilungen aus und wieder ein.',
-  action: 'Im Sheet läuft noch eine ältere Fassung des Skripts.',
+  key: t`Der Schlüssel passt nicht. Skript erneut kopieren und neu bereitstellen.`,
+  drive: t`Das Skript darf noch nicht auf dein Google Drive zugreifen, oder der Speicher dort ist voll. Im Apps Script einmal „einrichten“ ausführen, in älteren Fassungen heißt es „fotosErlauben“.`,
+  remind: t`Das Skript darf noch keine Mitteilungen verschicken. Im Apps Script einmal „einrichten“ ausführen und den Zugriff bestätigen.`,
+  push: t`Der Mitteilungsdienst hat abgelehnt. Schalte die Mitteilungen aus und wieder ein.`,
+  action: t`Im Sheet läuft noch eine ältere Fassung des Skripts.`,
 };
 
 export async function call({ url, key }, body, fetchFn = fetch, timeout = 45000) {
@@ -42,14 +43,14 @@ export async function call({ url, key }, body, fetchFn = fetch, timeout = 45000)
       signal: AbortSignal.timeout(timeout),
     });
   } catch {
-    throw new Error('Google Sheet nicht erreichbar. Internet und Freigabe „Jeder“ prüfen.');
+    throw new Error(t`Google Sheet nicht erreichbar. Internet und Freigabe „Jeder“ prüfen.`);
   }
   let data;
   try { data = await res.json(); } catch {
-    throw new Error('Das Skript antwortet nicht wie erwartet. Bereitstellung als Web-App prüfen.');
+    throw new Error(t`Das Skript antwortet nicht wie erwartet. Bereitstellung als Web-App prüfen.`);
   }
   if (!data.ok) {
-    throw Object.assign(new Error(ERRORS[data.error] ?? 'Fehler im Skript: ' + data.error), { code: data.error });
+    throw Object.assign(new Error(ERRORS[data.error] ?? `${t`Fehler im Skript:`} ` + data.error), { code: data.error });
   }
   if (Array.isArray(data.entries)) data.entries = data.entries.map(unpack);
   return data;
