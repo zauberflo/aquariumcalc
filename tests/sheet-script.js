@@ -1,5 +1,4 @@
-// Google-Apps-Script, das im eigenen Google Sheet läuft und die Geräte abgleicht.
-// Die App setzt den Schlüssel ein; Nutzer kopieren den fertigen Text.
+// Letzte Fassung des Apps Scripts aus dem früheren Abgleich über ein Google Sheet, nur noch für die Tests.
 export const syncScript = (key) => String.raw`// AquaCalc – Abgleich über dieses Google Sheet.
 // Legt die Tabs "App_Eintraege", "App_Setup" und "App_Fotos" an. Vorhandene Tabs werden nur gelesen.
 // Fotos liegen in einem eigenen Ordner in deinem Google Drive. Andere Dateien dort rührt das Skript nicht an.
