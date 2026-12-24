@@ -9,4 +9,4 @@ export const firebaseConfig = {
   appId: '1:542424932515:web:0eddd265bc3a745d3b9f16',
 };
 /** OAuth-Client-ID vom Typ „Webanwendung“, endet auf .apps.googleusercontent.com */
-export const driveClientId = null;
+export const driveClientId = '542424932515-moksnhgmkk42imree961943gf5cfdp16.apps.googleusercontent.com';
