@@ -178,6 +178,7 @@ const views = {
     const s = store.settings;
     return `
       <section class="card stack"><h2>${lang === 'de' ? 'Sprache / Language' : 'Language / Sprache'}</h2>${langPick()}</section>
+      ${account.cards()}
       <form class="card stack" data-settings>
         <h2>${t`Aquarium`}</h2>
         ${field(t`Name`, 'name', s.name, '', 'text').replace('maxlength="60"', `maxlength="40" placeholder="${NAMELESS}"`)}
@@ -220,7 +221,6 @@ const views = {
         <div class="note">${t`Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.`}</div>
         <p class="error" role="alert"></p>
       </form>
-      ${account.cards()}
       ${syncCard()}
       <section class="card stack"><h2>${t`Daten`}</h2>
         <p class="muted small">${t`Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Fotos sind dabei. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.`}</p>
@@ -1479,7 +1479,7 @@ const actions = {
   morephotos: () => { photoLimit += 24; render(); },
   photo: (d) => { const p = photos.items.find((x) => x.id === d.id); if (p) viewer.open(sheet.open ? photos.of(p.owner) : photos.items, d.id); },
   compare: (d) => viewer.compare(photos.of(d.owner)),
-  askphoto: (d) => openSheet(t`Foto löschen?`, `<p>${store.sync?.url && !syncState().oldScript ? t`Das Foto wird auf allen verbundenen Geräten gelöscht. In deinem Google Drive liegt es danach noch 30 Tage im Papierkorb.` : t`Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.`}</p><button class="btn danger">${t`Foto löschen`}</button>`, () => {
+  askphoto: (d) => openSheet(t`Foto löschen?`, `<p>${account.driveOn || (store.sync?.url && !syncState().oldScript) ? t`Das Foto wird auf allen verbundenen Geräten gelöscht. In deinem Google Drive liegt es danach noch 30 Tage im Papierkorb.` : t`Das Foto wird von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.`}</p><button class="btn danger">${t`Foto löschen`}</button>`, () => {
     photos.remove(d.id).then(() => { render(); queueSync(); toast(t`Foto gelöscht`); }, () => toast(t`Das Foto ließ sich nicht löschen.`));
   }),
   done(d) {

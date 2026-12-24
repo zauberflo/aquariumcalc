@@ -111,7 +111,8 @@ export function createDrive({ clientId, storage = globalThis.localStorage, fetch
     async sync({ tanks, photos, retag = false, onProgress = () => {} }) {
       const session = data;
       const alive = () => data === session;
-      const { user } = await json('drive/v3/about?fields=user(emailAddress)');
+      // Die Adresse dient nur der Anzeige und erspart beim nächsten Mal die Kontoauswahl
+      const { user } = await json('drive/v3/about?fields=user(emailAddress)').catch((e) => { if (e.code === 'denied') return {}; throw e; });
       if (!alive()) return;
       if (data.mail && user?.emailAddress && data.mail !== user.emailAddress) data.done = {}; // anderes Google-Konto: alles neu übertragen
       data.mail = user?.emailAddress ?? data.mail;

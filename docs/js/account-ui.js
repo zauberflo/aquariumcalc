@@ -317,10 +317,10 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
     notice() {
       let out = '';
       if (cloud?.state.wait) {
-        out += `<section class="note warn wide stack"><p><b>${t`Dein Profil sichert noch nicht.`}</b> ${esc(waitText())}</p><div><button class="btn soft" data-act="acc">${cloud.state.wait.refresh ? t`Bestätigen` : t`Anmelden`}</button></div></section>`;
+        out += `<section class="note warn wide stack"><p><b>${t`Dein Profil sichert noch nicht.`}</b> ${esc(waitText())}</p><div><button class="btn" data-act="acc">${cloud.state.wait.refresh ? t`Bestätigen` : t`Anmelden`}</button></div></section>`;
       }
       if (drive?.connected && !drive.ready && drive.pending(allPhotos())) {
-        out += `<section class="note wide stack"><p>${esc(driveText())}</p><div><button class="btn soft" data-act="drivesync">${t`Jetzt übertragen`}</button></div></section>`;
+        out += `<section class="note wide stack"><p>${esc(driveText())}</p><div><button class="btn" data-act="drivesync">${t`Jetzt übertragen`}</button></div></section>`;
       }
       return out;
     },
@@ -334,6 +334,7 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
       driveoff: () => openSheet(t`Google Drive trennen?`, `<p>${t`Die Fotos bleiben auf diesem Gerät und in deinem Google Drive. Neue Fotos werden nicht mehr übertragen.`}</p>
         <p class="muted small">${t`Den Zugriff selbst entziehst du AquaCalc in deinem Google-Konto unter Sicherheit.`}</p><button class="btn">${t`Trennen`}</button>`, () => { drive.disconnect(); driveError = ''; render(); }),
     },
+    get driveOn() { return !!drive?.connected; },
     get signedIn() { return !!cloud?.state.vault; },
     /** Nach jeder Änderung an Einträgen, Einstellungen oder Fotos */
     soon() { cloud?.soon(); driveSoon(); },
