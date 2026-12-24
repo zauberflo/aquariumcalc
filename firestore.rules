@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// Regeln für die Profile von AquaCalc. Die Inhalte (`d`) sind auf den Geräten verschlüsselt.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Ein Datensatz je Aquarium. Zugang hat, wer die Kennung kennt. Sie ist aus dem Schlüssel des
+    // Profils abgeleitet, nicht erratbar und lässt sich nirgends auflisten.
+    match /vaults/{vault}/tanks/{item} {
+      function known() { return vault.matches('^[0-9a-f]{64}$'); }
+      function valid() {
+        let n = request.resource.data;
+        return known() && item.matches('^(meta|g-[0-9a-f-]{8,40})$')
+          && n.keys().hasOnly(['u', 'd']) && n.keys().hasAll(['u', 'd'])
+          && n.u is int && n.u >= 0 && n.u <= request.time.toMillis() + 86400000
+          && n.d is bytes && n.d.size() < 700000;
+      }
+      allow read, delete: if known();
+      allow create, update: if valid();
+    }
+
+    // Schlüssel zur Sicherung, nur für die Person selbst.
+    match /profiles/{uid} {
+      function own() { return request.auth != null && request.auth.uid == uid; }
+      allow get, delete: if own();
+      allow create: if own() && request.resource.data.keys().hasOnly(['s'])
+        && request.resource.data.s is string && request.resource.data.s.matches('^[A-Za-z0-9_-]{22}$');
+    }
+  }
+}

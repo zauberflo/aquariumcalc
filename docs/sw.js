@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v12';
-const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['app', 'calc', 'chart', 'exif', 'gas', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
+const CACHE = 'aquacalc-v13';
+const FILES = ['./', 'style.css', 'datenschutz.html', 'privacy.html', 'manifest.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
+  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'drive', 'en', 'exif', 'firebase-config', 'gas', 'i18n', 'icp', 'legacy', 'photos', 'push', 'reef', 'species', 'store', 'sync', 'tanks', 'tools', 'viewer'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -13,6 +13,7 @@ import * as S from './species.js';
 import { createPhotos, shrink } from './photos.js';
 import { createViewer, growthPair, span } from './viewer.js';
 import { takenOn } from './exif.js';
+import { createAccountUi, privacyPage } from './account-ui.js';
 
 const { PARAMS } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -217,6 +218,7 @@ const views = {
         <div class="note">Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.</div>
         <p class="error" role="alert"></p>
       </form>
+      ${account.cards()}
       ${syncCard()}
       <section class="card stack"><h2>Daten</h2>
         <p class="muted small">Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Fotos sind dabei. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.</p>
@@ -224,6 +226,7 @@ const views = {
         <button class="btn soft" data-act="import">Datei einlesen</button></div>
         <p class="muted small">Einlesen geht mit einer Sicherung oder mit CSV-Dateien der alten App (KH, Ca, Setup).</p>
         <div><button class="btn danger" data-act="reset">Alle Daten auf diesem Gerät löschen</button></div>
+        <p class="small"><a href="${privacyPage}">Datenschutz</a></p>
       </section>`;
   },
 };
@@ -465,10 +468,11 @@ function openTankForm(id) {
 }
 function askDeleteTank(id) {
   const t = tanks.list.find((x) => x.id === id);
-  openSheet(`${esc(tankName(t.store))} löschen?`, `<p>Alle Einträge, Fotos und Einstellungen dieses Aquariums werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.${t.store.sync?.url ? ' Google Sheet und Google Drive bleiben unverändert.' : ''}</p>
+  openSheet(`${esc(tankName(t.store))} löschen?`, `<p>Alle Einträge, Fotos und Einstellungen dieses Aquariums werden ${account.signedIn ? 'auf allen Geräten mit deinem Profil gelöscht' : 'von diesem Gerät entfernt'}. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.${t.store.sync?.url ? ' Google Sheet und Google Drive bleiben unverändert.' : ''}</p>
     <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => {
     const name = tankName(t.store);
     forgetRemind(t.store);
+    account.forget(t.uid);
     try { tanks.remove(id); } catch { return 'Löschen fehlgeschlagen.'; }
     showTank();
     toast(`${name} ist gelöscht`);
@@ -485,7 +489,7 @@ function welcome() {
     return `<section class="card stack wide"><h2>Willkommen bei AquaCalc</h2>
       <p>Die App begleitet dein Riffaquarium: Wasserwerte, Dosierung, Aufgaben, Tiere und Fotos. Ein Konto brauchst du nicht, alles bleibt auf diesem Gerät.</p>
       <div class="btns"><button class="btn" data-act="tankedit" data-id="${tanks.active}">Aquarium einrichten</button>
-      <button class="btn soft" data-act="takeover">Vorhandene Daten einlesen</button></div></section>`;
+      <button class="btn soft" data-act="takeover">Vorhandene Daten einlesen</button>${account.welcome()}</div></section>`;
   }
   return `<section class="card stack wide"><h2>Los geht’s mit ${esc(tankName())}</h2>
     <p>Aus zwei Messungen von KH und Calcium berechnet die App, wie viel dein Becken verbraucht und wie viel du täglich dosieren solltest.</p>
@@ -639,6 +643,7 @@ const photoSyncText = (st) => (st.photosLeft ? `Fotos werden übertragen, noch $
 
 const syncTimers = new Map();
 function queueSync(ms = 1500, s = store) {
+  account.soon();
   clearTimeout(syncTimers.get(s));
   syncTimers.set(s, setTimeout(() => runSync(s), ms));
 }
@@ -715,7 +720,7 @@ function render() {
   // Offene Eingaben nicht durch einen Abgleich im Hintergrund verwerfen
   if (main.contains(document.activeElement) && document.activeElement.matches('input,select')) return;
   const open = [...main.querySelectorAll('details[open]')].map((d) => d.dataset.key);
-  main.innerHTML = views[view]();
+  main.innerHTML = (view === 'today' ? account.notice() : '') + views[view]();
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
@@ -1468,8 +1473,8 @@ const actions = {
   takeover: startTakeover,
   import: pickFiles,
   backup: downloadBackup,
-  reset: () => openSheet('Alles löschen?', `<p>${tanks.list.length > 1 ? `Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen` : 'Einträge, Fotos, Einstellungen und Verbindung'} werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${tanks.list.some((t) => t.store.sync?.url) ? ' Google Sheets und Google Drive bleiben unverändert.' : ''}</p>
-    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { tanks.list.forEach((t) => forgetRemind(t.store)); Push.disable(); tanks.clear(); showTank(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
+  reset: () => openSheet('Alles löschen?', `<p>${tanks.list.length > 1 ? `Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen` : 'Einträge, Fotos, Einstellungen und Verbindung'} werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.${tanks.list.some((t) => t.store.sync?.url) ? ' Google Sheets und Google Drive bleiben unverändert.' : ''}${account.signedIn ? ' Dein Profil und die Fotos in deinem Google Drive bleiben, du wirst hier nur abgemeldet.' : ''}</p>
+    <button type="button" class="btn soft" data-act="backup">Vorher sichern</button><button class="btn danger">Endgültig löschen</button>`, () => { tanks.list.forEach((t) => forgetRemind(t.store)); Push.disable(); account.signOut(); tanks.clear(); showTank(); photos.clear().catch(() => toast('Die Fotos ließen sich nicht löschen.')).finally(render); go('today'); }),
 };
 function effect() {
   showReadings();
@@ -1480,6 +1485,22 @@ function effect() {
   out.textContent = ml > 0 ? `Hebt ${PARAMS[p].name} um etwa ${fmt(ml / C.mlPerUnit(p, store.settings), p === 'kh' ? 2 : 1)} ${PARAMS[p].unit}. Zählt als nach der Messung des Tages gegeben.`
     : 'Zählt als nach der Messung des Tages gegeben.';
 }
+
+// --- Profil und Google Drive -------------------------------------------
+const account = createAccountUi({
+  openSheet, toast, esc, render, sheet, tanks, photos, photosReady,
+  applied() { tanks.list.forEach((t) => watch(t.store)); render(); },
+  /** Ein Aquarium wurde auf einem anderen Gerät gelöscht. */
+  removed(id) {
+    const t = tanks.list.find((x) => x.id === id);
+    const shown = id === tanks.active;
+    forgetRemind(t.store);
+    if (tanks.list.length > 1) tanks.remove(id); else tanks.clear();
+    photos.clearTank(id).catch((e) => console.warn(e));
+    if (shown) showTank();
+  },
+}, demo ? { firebaseConfig: null, driveClientId: null } : undefined);
+Object.assign(actions, account.actions);
 
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act],[data-view]');
@@ -1569,14 +1590,16 @@ function watch(s) {
   s.subscribe((source) => {
     // Im Setup nicht neu zeichnen, solange dort getippt wird
     if (s === store && !(view === 'more' && source === 'local')) render();
-    if (source === 'local') queueSync(1500, s);
+    // Was über das Profil kommt, soll auch ins Google Sheet, und umgekehrt
+    if (source === 'local' || source === 'cloud') queueSync(1500, s);
+    else account.soon();
   });
 }
 tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); }
+  if (document.visibilityState === 'visible') { if (!sheet.open) render(); queueSync(100); account.refresh(); } else account.flush();
 });
-addEventListener('online', () => queueSync(100));
+addEventListener('online', () => { queueSync(100); account.refresh(); });
 // iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
 // dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
 const probe = document.createElement('div');
@@ -1610,5 +1633,6 @@ if (!demo) {
     if (id && id !== tanks.active) { tanks.open(id); showTank(); }
     go('today');
   });
+  account.start();
   Push.refresh().finally(() => queueSync(100));
 }

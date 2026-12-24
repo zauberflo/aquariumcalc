@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Privacy – AquaCalc</title>
+<meta name="theme-color" content="#e8f0f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#061a26" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="doc">
+<main>
+<p class="btns"><a class="btn soft" href="./">Back to AquaCalc</a> <a class="btn soft" href="datenschutz.html" lang="de" hreflang="de">Deutsch</a></p>
+<h1>Privacy</h1>
+<p>AquaCalc has no ads, no analytics and no cookies. This page explains which data is stored where and who can see it.</p>
+
+<h2>In short</h2>
+<ul>
+<li>Without a profile, Google Drive and Google Sheet, your entries and photos stay on your device.</li>
+<li>With a profile, your aquariums are encrypted on your device and then stored in Frankfurt. The key is kept with the profile, so the operator could technically read them.</li>
+<li>Photos never go to the operator. If you set it up, they are stored in your own Google Drive.</li>
+<li>You can delete your profile yourself in the app at any time.</li>
+</ul>
+
+<h2>Who is responsible</h2>
+<p>Florian Gabriel<br>Winterweg 5<br>6922 Wolfurt<br>Austria<br>Email: <a href="mailto:florian.gabriel@mac.com">florian.gabriel@mac.com</a></p>
+
+<h2>Opening the app</h2>
+<p>AquaCalc is hosted on GitHub Pages (GitHub, Inc., USA). When you open it, GitHub receives technical data about the request, mainly your IP address, the time and your browser identification. GitHub states that it stores the IP address for security reasons. The operator of AquaCalc receives no logs of this. The legal basis is the legitimate interest in providing the app securely (Art. 6(1)(f) GDPR).</p>
+
+<h2>Data on your device</h2>
+<p>Aquariums, readings, doses, animals, tasks, notes, ICP reports, photos and settings are kept in your browser’s storage. If you set them up, the keys to your profile, Google Drive and Google Sheet are kept there too, along with a copy of the app so that it works without internet. AquaCalc doesn’t work without this storage. The data stays until you delete it in the setup or delete the website data in your browser. Photos are made smaller when you add them, which also removes the location and other metadata. AquaCalc reads ICP reports on your device.</p>
+
+<h2>Profile</h2>
+<p>A profile is optional. All your aquariums are backed up with their entries and settings, but no photos. Everything is encrypted on your device and stored with Cloud Firestore, a Google service, in Frankfurt. Google sees IP addresses, times and the number and size of the records. The legal basis is providing this feature (Art. 6(1)(b) GDPR).</p>
+<p>The backup only starts once you have confirmed your email address with the link in the email. Until then your device remembers your address and a sign-in key in order to check whether the confirmation has arrived. An unconfirmed profile remains until you delete it in AquaCalc.</p>
+<p>For the profile, Firebase Authentication, a Google service, stores your email address, your password (not in plain text), the times of creation and last sign-in, and your IP address and browser identification to protect against abuse. According to Google, this service runs only in the USA. Your email address is used for signing in, confirming the address and resetting the password. AquaCalc also passes on the language you have set, so that the emails arrive in your language. You won’t receive any advertising.</p>
+<p>So that you can still get to your aquariums after “Forgot password”, the key to the backup is stored unencrypted with your profile. <strong>The operator can therefore technically read the aquariums that are backed up</strong>, and so could Google. The operator does not look at these contents unless you ask for help or the law requires it. If you want to rule this out, use AquaCalc without a profile and back up your data as a file.</p>
+<h3>Deleting</h3>
+<p>In the setup under “Manage profile”, you delete the profile and backup immediately and completely from the live database. If you delete an aquarium, its contents also disappear from the backup. Google states that it also removes data of deleted profiles from its backup copies within 180 days, and logged IP addresses after a few weeks.</p>
+
+<h2>Photos in your Google Drive</h2>
+<p>This is optional. If you connect AquaCalc to your Google Drive, the app stores your photos there in the folder “AquaCalc Fotos”, together with the date, text, aquarium and the animal they belong to. It transfers them directly between your device and Google. The operator receives neither the photos nor the access.</p>
+<p>AquaCalc can only see, change and delete files there that it created itself. The app also reads the email address of your Google account to show you which one is connected and to sign you in there again. The access and this address are only stored on your device. The access is valid for about an hour. AquaCalc’s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<p>If you delete a photo in AquaCalc, it goes to the bin of your Google Drive. If you disconnect, the photos stay there until you delete them yourself. You remove the access in your <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">Google account</a>. Google’s privacy policy applies to your Google Drive. The legal basis is your consent (Art. 6(1)(a) GDPR).</p>
+
+<h2>Sync with your Google Sheet and notifications</h2>
+<p>This is optional too. You set up a script for it in your own Google account. Entries, settings and photos go directly from your device to your Google Sheet and your Google Drive. The operator has no access to them.</p>
+<p>If you turn on notifications, your browser creates a delivery address with its manufacturer’s service (for example Apple, Google, Mozilla or Microsoft). It is stored in your Google account, and your script sends the reminders there. The text is encrypted, and only your device can read it. You stop this by turning off notifications in AquaCalc. The legal basis is your consent (Art. 6(1)(a) GDPR).</p>
+
+<h2>Transfers to the USA</h2>
+<p>Google processes data for Firestore and Firebase Authentication on behalf of the operator. With Google and GitHub, data may reach the USA. Google states that it is certified under the EU-US Data Privacy Framework. Find out more from <a href="https://firebase.google.com/support/privacy" rel="noopener noreferrer">Firebase</a>, <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google</a> and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub</a>.</p>
+
+<h2>Your rights</h2>
+<p>You have the right to access, rectification, erasure, restriction of processing and data portability. You can object to processing based on legitimate interest. You can withdraw consent at any time for the future. To do so, write to the address above. You can also get a copy of your data yourself, in the setup under “Save backup”. You can also complain to a data protection authority, in Austria the <a href="https://www.dsb.gv.at/" rel="noopener noreferrer">Datenschutzbehörde</a> in Vienna, otherwise in the country where you live.</p>
+<p>You don’t have to provide any data. Without an email address, however, there is no profile. AquaCalc does not make automated decisions about you.</p>
+
+<p class="muted small">Last updated: 24 December 2026. This is a translation. If the versions differ, the <a href="datenschutz.html" hreflang="de">German version</a> applies.</p>
+</main>
+</body>
+</html>

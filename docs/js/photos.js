@@ -169,11 +169,11 @@ export function createPhotos({ memory = false } = {}) {
       };
     },
     async jpeg(id) { const b = await api.blob(id); return b ? toBase64(b) : ''; },
-    /** Speichert ein heruntergeladenes Foto, außer es wurde inzwischen hier gelöscht oder ist schon da. */
+    /** Speichert ein heruntergeladenes Foto (Base64 oder Blob), außer es wurde inzwischen hier gelöscht oder ist schon da. */
     async receive(raw, jpeg, id) {
       const r = cleanPhoto(raw);
-      if (!r || !isJpeg(jpeg)) return;
-      const blob = fromBase64(jpeg);
+      if (!r || !(jpeg instanceof Blob || isJpeg(jpeg))) return;
+      const blob = jpeg instanceof Blob ? jpeg : fromBase64(jpeg);
       await modify(r.id, (p) => (p && (!p.deleted || p.updatedAt >= r.updatedAt) ? null : { ...r, tank: id, blob }));
     },
 
