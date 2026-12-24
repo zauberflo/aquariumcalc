@@ -1,10 +1,31 @@
 # AquaCalc
 
-App für Riffaquarien: berechnet aus KH- und Calcium-Messungen den Verbrauch und die
-gemeinsame Tagesdosis für Zwei-Komponenten-Lösungen (Oceamo Duo). Läuft im Browser, lässt sich
-auf dem Homescreen installieren und funktioniert offline.
+Riffaquarium im Griff: Wasserwerte, Dosierung, Aufgaben, Tiere und Fotos in einer App. Kostenlos, läuft im Browser,
+lässt sich auf dem Homescreen installieren und funktioniert offline.
 
-Die App liegt in `docs/` und braucht weder Server noch Build-Schritt.
+**[App öffnen](https://zauberflo.github.io/aquariumcalc/docs/)** · [Mit Beispieldaten ansehen](https://zauberflo.github.io/aquariumcalc/docs/?demo)
+
+- **Dosierung:** berechnet aus KH- und Calcium-Messungen den Verbrauch und die gemeinsame Tagesdosis für Zwei-Komponenten-Lösungen (z. B. Oceamo Duo).
+- **Wasserwerte:** Verlauf von KH, Calcium, Magnesium, Nitrat, Phosphat, Salinität, Temperatur und pH.
+- **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
+- **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
+- **Aufgaben:** mit Mitteilungen, auch wenn die App geschlossen ist.
+- **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
+- **Mehrere Aquarien**, jedes mit eigenen Daten.
+- **Deutsch und Englisch.**
+
+Ohne Anmeldung bleiben alle Einträge auf dem Gerät. Wer mehrere Geräte nutzt, kann freiwillig dazunehmen:
+
+- **Profil** (E-Mail und Passwort): sichert alle Aquarien verschlüsselt und gleicht sie ab.
+- **Google Drive:** legt Fotos im eigenen Drive ab.
+- **Google Sheet:** der ältere Weg für Abgleich und Fotos, weiterhin möglich.
+
+*AquaCalc is a free reef tank app in German and English: water parameters, dosing, ICP reports, reminders, livestock and photos. It works offline and without an account.*
+
+## Entwicklung
+
+Die App liegt in `docs/` und braucht keinen Build-Schritt. Profil und Google Drive laufen über Google, Mitteilungen über
+einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter.
 
 - **Veröffentlichen:** GitHub Pages aus `main`, Ordner `/ (root)`. `index.html` leitet zur App in `docs/` weiter.
 - **Lokal starten:** `npm start`, dann <http://localhost:8080>. Mit `?demo` gibt es Beispieldaten.
@@ -59,7 +80,7 @@ Messtagen. Einzelgaben gelten als nach der Messung des Tages gegeben.
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
 PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
 
-Fotos: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem Ordner in Google Drive. Sie
+Fotos über das Google Sheet: Die Angaben stehen beim Abgleich im Tab `App_Fotos`, die Bilder in einem Ordner in Google Drive. Sie
 reisen einzeln (`photoput`, `photoget`), nachdem `sync` die Listen verglichen hat. Antwortet `sync` ohne
 `photos`, läuft im Sheet noch die ältere Fassung des Skripts, und nur die Einträge gleichen sich ab.
 
