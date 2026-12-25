@@ -316,6 +316,8 @@ h2.group { margin-top: 8px; padding: 0 4px; }
 
 /* Beleuchtung: Tagesverlauf je Kanal */
 .light { --name: 88px; --num: 76px; display: grid; gap: 4px; }
+.lightmini { display: block; width: 100%; height: 44px; margin-top: 8px; background: var(--sunk); border-radius: 6px; }
+.lightmini path { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; } .lightmini .now { --c: var(--muted); stroke-width: 1; }
 .light ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .light li { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) var(--num); align-items: center; font-size: .9375rem; }
 .light li > span:first-child { overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }

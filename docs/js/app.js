@@ -1463,6 +1463,16 @@ function lightFacts(d) {
   const time = !d.channels.length ? '' : !lit ? t`dauerhaft aus` : lit.to - lit.from >= L.DAY ? t`rund um die Uhr` : t`${clock(lit.from)} bis ${clock(lit.to)} Uhr`;
   return [time, d.level === null ? '' : t`Gesamtstärke ${percent(d.level)}`].filter(Boolean).join(' · ');
 }
+/** Anfang der Notiz, meist der Name des Programms */
+const lightTitle = (d) => { const s = d.note.split('\n')[0]; return esc(s.length > 40 ? `${s.slice(0, 39)}…` : s); };
+/** Kleine Vorschau aller Kanäle übereinander mit einem Strich bei der jetzigen Uhrzeit */
+function lightMini({ channels }) {
+  const lit = channels.filter((c) => L.peak(c.p) > 0);
+  if (!lit.length) return '';
+  const max = Math.max(100, ...lit.map((c) => L.peak(c.p)));
+  const now = new Date().getHours() * 60 + new Date().getMinutes();
+  return `<svg class="lightmini" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true">${lit.map(({ k, p }) => `<path style="--c:${L.channelColor(k)}" d="M${L.wholeDay(p).map(([x, v]) => `${x} ${(97 - (v / max) * 94).toFixed(1)}`).join('L')}"/>`).join('')}<path class="now" d="M${now} 0V100"/></svg>`;
+}
 /** Tagesverlauf mit einer Zeile je Kanal: Blautöne lägen in einem gemeinsamen Diagramm ununterscheidbar übereinander. */
 function lightChart(channels, prev = []) {
   const max = Math.max(100, ...channels.map((c) => L.peak(c.p)));
@@ -1499,7 +1509,7 @@ function lampLabel(name, list = store.entries) {
 }
 function lightCard(list) {
   const row = ({ entry: e, names }) => `<li><button data-act="light" data-id="${esc(e.id)}"><span>${names.map((x) => lampLabel(x, list)).join('<br>')}
-      <span class="muted small">${[names.length > 1 && t`${names.length} Leuchten gemeinsam`, t`seit ${dateFull(e.date)}`, lightFacts(e.data)].filter(Boolean).join(' · ')}</span></span></button></li>`;
+      <span class="muted small">${[names.length > 1 && t`${names.length} Leuchten gemeinsam`, lightTitle(e.data), lightFacts(e.data), t`seit ${dateFull(e.date)}`].filter(Boolean).join(' · ')}</span>${lightMini(e.data)}</span></button></li>`;
   const all = L.lamps(list);
   return `<section class="card stack"><h2>${t`Beleuchtung`}</h2>
     ${all.length ? `<ul class="log plain">${all.map(row).join('')}</ul>` : `<p class="muted">${t`Hinterlege, wie deine Leuchten eingestellt sind. So findest du frühere Einstellungen wieder.`}</p>`}
@@ -1629,8 +1639,13 @@ function gadgetState(e) {
   return `<span class="small">${have.map((p) => `<b class="${LEVELS[R.level(p, now[p].value, store.settings)]}">${withUnit(p, now[p].value)}</b>`).join(' · ')}
     <span class="${Date.now() - at > STALE ? 'off' : 'muted'}">${agoMs(at)}</span></span>`;
 }
+/** Hinterlegtes Programm einer Leuchte in einer Zeile */
+function lampState(d, list) {
+  const [last] = G.isLight(d) ? L.history(list, d.name) : [];
+  return last ? `<span class="muted small">${[lightTitle(last.data), lightFacts(last.data)].filter(Boolean).join(' · ')}</span>` : '';
+}
 function gadgetCard(list) {
-  const row = (e) => `<li><button data-act="gadget" data-id="${esc(e.id)}"><span>${esc(e.data.name)}${e.data.model && e.data.model !== e.data.name ? `<span class="muted small">${esc(e.data.model)}</span>` : ''}${gadgetState(e)}</span></button></li>`;
+  const row = (e) => `<li><button data-act="gadget" data-id="${esc(e.id)}"><span>${esc(e.data.name)}${e.data.model && e.data.model !== e.data.name ? `<span class="muted small">${esc(e.data.model)}</span>` : ''}${gadgetState(e)}${lampState(e.data, list)}</span></button></li>`;
   const all = G.byMaker(list);
   return `<section class="card stack"><h2>${t`Geräte`}</h2>
     ${all.map(([id, own]) => `<div><h3>${G.MAKERS[id].name}</h3><ul class="log plain">${own.map(row).join('')}</ul></div>`).join('')
@@ -1669,7 +1684,7 @@ function openGadgetForm(maker, e) {
 function gadgetLight(id, d) {
   const [last] = L.history(store.entries, d.name);
   const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
-  return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>` : ''}
+  return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, lightTitle(last.data), t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>${last.data.channels.length ? lightChart(last.data.channels) : ''}` : ''}
     ${Direct.lightWayOf(d) ? (Direct.isLan(d.host) ? `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
     <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>`
     : `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`) : ''}
@@ -1699,6 +1714,7 @@ function openGadget(id) {
     : Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte über Home Assistant holen`}</button>` : ''}
     <button type="button" class="btn soft" data-act="gadgetedit" data-id="${esc(id)}">${t`Gerät ändern`}</button>
     <button type="button" class="btn danger" data-act="gadgetdelete" data-id="${esc(id)}">${t`Gerät löschen`}</button>`);
+  if (G.isLight(d)) watchLight(L.history(store.entries, d.name)[0]?.data.channels ?? []);
 }
 /** Direkte Abfrage im WLAN: Knopf oder der Hinweis, was dafür noch fehlt */
 function gadgetDirect(id, d, way) {
