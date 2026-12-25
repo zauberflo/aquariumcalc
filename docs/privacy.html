@@ -21,7 +21,7 @@
 <li>Without a profile and Google Drive, your entries and photos stay on your device.</li>
 <li>With a profile, your aquariums are encrypted on your device and then stored in Frankfurt. The key is kept with the profile, so the operator could technically read them.</li>
 <li>Photos never go to the operator. If you set it up, they are stored in your own Google Drive.</li>
-<li>If you connect devices, their readings are kept for 40 days at the operator’s service, unencrypted but without your name or profile.</li>
+<li>If you connect devices through Home Assistant, their readings are kept for 40 days at the operator’s service, unencrypted but without your name or profile.</li>
 <li>You can delete your profile yourself in the app at any time.</li>
 </ul>
 
@@ -56,7 +56,8 @@
 <p>If you turn off notifications in AquaCalc, the service deletes everything about that device. A device that doesn’t check in for 400 days is deleted as well. The legal basis is your consent (Art. 6(1)(a) GDPR). If you turned on notifications through your Google Sheet earlier, AquaCalc signs your device out there when it disconnects.</p>
 
 <h2>Readings from your devices</h2>
-<p>This is optional. If you create a connection for a device, it gets a secret address at the operator’s service that also sends the notifications. Your Home Assistant sends readings such as the water temperature to this address, and AquaCalc fetches them from there.</p>
+<p>This is optional. When AquaCalc reads a device directly on your Wi-Fi, the readings go only from the device to your browser. The operator doesn’t receive them. If you log a value as a reading, it is stored like any other reading.</p>
+<p>If you create a connection through Home Assistant for a device, it gets a secret address at the operator’s service that also sends the notifications. Your Home Assistant sends readings such as the water temperature to this address, and AquaCalc fetches them from there.</p>
 <p>The service stores the readings per hour, the time of the last transmission and when the app last fetched them. They are not encrypted, <b>so the operator could read them</b>. The service doesn’t know the name, profile, aquarium or type of device. Cloudflare processes the IP address when values are sent and fetched; the operator doesn’t record it.</p>
 <p>Readings are deleted after 40 days. If you disconnect or delete the device, the service deletes everything about it. If the app fetches nothing for 400 days, the connection is deleted too. The legal basis is your consent (Art. 6(1)(a) GDPR).</p>
 

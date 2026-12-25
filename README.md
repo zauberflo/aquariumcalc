@@ -102,7 +102,9 @@ und gibt es an den Dienst in `push-service/`. Der verschickt es zur richtigen Mi
 Profils teilen sich einen Raum, dessen Kennung aus dem Schlüssel des Profils abgeleitet ist, und schreiben auch füreinander.
 Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
 
-Geräte: Browser lassen eine https-Seite nicht auf Geräte im Heimnetz zugreifen, deshalb sendet Home Assistant die Werte an
+Geräte: Thermo Control von Reef Factory und ProfiLux 4 von GHL fragt `direct.js` im WLAN selbst ab, nur lesend und nur an privaten
+Adressen. Das geht in Chrome nach einer Rückfrage („Local Network Access“), in Safari nach allem, was bekannt ist, nicht. Die Abfrage des ProfiLux ist nach der
+Beschreibung gebaut und an keinem echten Gerät geprüft. Für alle anderen Geräte und Browser sendet Home Assistant die Werte an
 `POST /v1/values/<Schlüssel>` in `push-service/`, z. B. `{"temp": 25.3}` (auch `ph`, `sal`, `kh`, `ca`, `mg`). Der Dienst fasst je Stunde
 zusammen und behält 40 Tage. Temperatur, pH und Salinität kommen als Tagesmittel in den Verlauf und überschreiben nie Eigenes.
 KH, Calcium und Magnesium steuern die Dosierung und werden nur auf Tippen eingetragen. Neue Hersteller kommen in `MAKERS` in `devices.js`.

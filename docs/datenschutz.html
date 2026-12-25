@@ -21,7 +21,7 @@
 <li>Ohne Profil und Google Drive bleiben deine Einträge und Fotos auf deinem Gerät.</li>
 <li>Mit einem Profil werden deine Aquarien auf dem Gerät verschlüsselt und dann in Frankfurt gespeichert. Der Schlüssel liegt beim Profil. Der Betreiber könnte sie deshalb technisch lesen.</li>
 <li>Fotos gehen nie an den Betreiber. Wenn du es einrichtest, liegen sie in deinem eigenen Google Drive.</li>
-<li>Verbindest du Geräte, liegen deren Messwerte 40 Tage unverschlüsselt beim Dienst des Betreibers, aber ohne Namen und ohne dein Profil.</li>
+<li>Verbindest du Geräte über Home Assistant, liegen deren Messwerte 40 Tage unverschlüsselt beim Dienst des Betreibers, aber ohne Namen und ohne dein Profil.</li>
 <li>Dein Profil kannst du jederzeit selbst in der App löschen.</li>
 </ul>
 
@@ -56,7 +56,8 @@
 <p>Schaltest du die Mitteilungen in AquaCalc aus, löscht der Dienst alles zu diesem Gerät. Meldet sich ein Gerät 400 Tage lang nicht, wird es ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Hattest du Mitteilungen früher über dein Google Sheet eingeschaltet, meldet AquaCalc dein Gerät dort beim Trennen ab.</p>
 
 <h2>Messwerte deiner Geräte</h2>
-<p>Das ist freiwillig. Legst du für ein Gerät eine Verbindung an, bekommt es eine geheime Adresse beim Dienst des Betreibers, der auch die Mitteilungen verschickt. An diese Adresse sendet dein Home Assistant die Messwerte, zum Beispiel die Wassertemperatur, und AquaCalc holt sie dort ab.</p>
+<p>Das ist freiwillig. Liest AquaCalc ein Gerät direkt in deinem WLAN aus, gehen die Messwerte nur vom Gerät an deinen Browser. Der Betreiber bekommt sie nicht. Trägst du einen Wert als Messung ein, wird er wie jede andere Messung gespeichert.</p>
+<p>Legst du für ein Gerät eine Verbindung über Home Assistant an, bekommt es eine geheime Adresse beim Dienst des Betreibers, der auch die Mitteilungen verschickt. An diese Adresse sendet dein Home Assistant die Messwerte, zum Beispiel die Wassertemperatur, und AquaCalc holt sie dort ab.</p>
 <p>Gespeichert werden die Messwerte je Stunde, der Zeitpunkt der letzten Sendung und wann die App sie zuletzt abgeholt hat. Sie sind nicht verschlüsselt, <b>der Betreiber könnte sie also lesen</b>. Name, Profil, Aquarium und Art des Geräts kennt der Dienst nicht. Cloudflare verarbeitet beim Senden und Abholen die IP-Adresse, der Betreiber zeichnet sie nicht auf.</p>
 <p>Messwerte werden nach 40 Tagen gelöscht. Trennst du die Verbindung oder löschst du das Gerät, löscht der Dienst alles dazu. Holt die App 400 Tage lang nichts ab, wird die Verbindung ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
 

@@ -139,12 +139,12 @@ export const TOPICS = [
       go: [t`Einstellung hinterlegen`, { act: 'lightnew' }] },
     { key: 'geraete', title: t`Mein Messgerät soll Werte selbst eintragen`,
       steps: [
-        t`Dafür brauchst du Home Assistant. Das ist ein Programm, das bei dir zu Hause läuft und deine Geräte ausliest.`,
         t`Öffne „Becken“ und tippe auf „Gerät anlegen“.`,
         t`Wähle den Hersteller, trag das Gerät ein und tippe auf „Speichern“.`,
-        t`Tippe auf „Messwerte automatisch holen“ und folge den Schritten dort.`,
+        t`Thermo Control oder ProfiLux 4: Trag beim Gerät auch die IP-Adresse ein. Tippe dann in Chrome auf „Jetzt im WLAN auslesen“ und erlaube den Zugriff.`,
+        t`Anderes Gerät oder iPhone: Tippe auf „Messwerte über Home Assistant holen“ und folge den Schritten dort. Home Assistant ist ein Programm, das bei dir zu Hause läuft und deine Geräte ausliest.`,
       ],
-      note: t`Ohne Home Assistant kannst du deine Geräte trotzdem anlegen. Die Werte trägst du dann selbst ein.`,
+      note: t`Geht beides nicht, kannst du deine Geräte trotzdem anlegen. Die Werte trägst du dann selbst ein.`,
       go: [t`Gerät anlegen`, { act: 'gadgetnew' }] },
   ] },
   { name: t`Deine Daten`, items: [
