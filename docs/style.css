@@ -348,3 +348,7 @@ dialog code { overflow-wrap: anywhere; }
 .shares { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
 .shares .field > span { font-size: .8125rem; border-bottom: 3px solid var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log button[aria-current=true] { font-weight: 650; } .log button[aria-current=true] .small { font-weight: 400; } .log li > span > .small { display: block; }
+.mix { display: grid; grid-template-columns: 76px minmax(0, 1fr) 64px; gap: 10px; align-items: center; min-height: 52px; }
+.mix [type=range] { min-width: 0; min-height: 44px; accent-color: var(--accent); }
+.mix span { justify-self: start; border-bottom: 3px solid var(--c); font-size: .9375rem; }
+.mix input:not([type=range]) { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--sunk); text-align: center; font-size: 1rem; }

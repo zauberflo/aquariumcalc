@@ -175,6 +175,15 @@ export function flarePoints(channels) {
   return own[0].map(([at], i) => [at, ...own.map((p) => Math.round(p[i][1]))]);
 }
 
+/** Punkte der Reef Flare mit neuem Höchstwert für Kanal n (0 bis 6). Ein Kanal, der bisher aus ist, folgt dem Verlauf des stärksten. */
+export function scaleFlare(points, n, to) {
+  const top = (i) => Math.max(...points.map((x) => x[i + 1]));
+  const best = FLARE.reduce((a, _, i) => (top(i) > top(a) ? i : a), 0);
+  const like = top(n) ? n : best;
+  const max = top(like);
+  return max ? points.map((x) => x.map((v, i) => (i === n + 1 ? Math.round((x[like + 1] / max) * to) : v))) : points;
+}
+
 /** Von Hand: Anstieg von a bis b, volle Stärke bis c, aus um d. */
 export const ramp = ([a, b, c, d], v) => [[a, 0], [b, v], [c, v], [d, 0]];
 

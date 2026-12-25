@@ -136,7 +136,8 @@ export const HELP_EN = {
   'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome, on the same Wi-Fi as the light.',
   'Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.': 'Tap the light, then “Change the light’s programs”.',
   'Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.': 'Under “Also change”, choose other lights that should run the same way.',
-  'Tippe ein anderes Programm an oder nimm „Gesamtstärke ändern“, „Programm bearbeiten“, „Programm kopieren“ oder „Neues Programm“.': 'Tap another program, or use “Change overall intensity”, “Edit program”, “Copy program” or “New program”.',
+  'Stell Gesamtstärke und Kanäle mit den Reglern ein und tippe auf „Weiter zur Rückfrage“. Uhrzeiten änderst du mit „Zeitpunkte bearbeiten“.': 'Set overall intensity and channels with the sliders, then tap “Review the change”. To change times, use “Edit points in time”.',
+  'Du kannst auch ein anderes Programm antippen oder „Programm kopieren“ und „Neues Programm“ nehmen.': 'You can also tap another program, or use “Copy program” and “New program”.',
   'Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.': 'Compare old and new when asked. The light only changes once you say yes.',
   'Ändere Licht in kleinen Schritten, sonst können Korallen Schaden nehmen. Mit „Zurück zum vorherigen Stand“ machst du die letzte Änderung rückgängig.': 'Change light in small steps, or corals may be harmed. “Go back to the previous version” undoes the last change.',
 };

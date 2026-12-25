@@ -1775,19 +1775,24 @@ function keepProgram(id, now) {
 /** Andere Reef Flares, die mitgeändert werden können */
 const otherFlares = (id) => store.entries.filter((e) => e.type === 'g' && e.id !== id && Direct.lightWayOf(e.data) && Direct.isLan(e.data.host));
 
-function openPrograms(id, now) {
+/** draft = noch nicht geschriebene Werte, nach „Abbrechen“ in der Rückfrage */
+function openPrograms(id, now, draft) {
   const e = gadget(id);
   if (!e) return;
   const running = Direct.isProgram(now) && now.slots[now.slot] !== '';
   const others = otherFlares(id);
   const mates = L.history(store.entries, e.data.name)[0]?.data;
   const old = running ? oldPrograms(id).filter((x) => x.name === now.slots[now.slot] && !Direct.sameProgram(x, now)) : [];
+  const peaks = L.FLARE.map((_, n) => Math.max(0, ...now.points.map((x) => x[n + 1])));
   openSheet(t`Programme der Leuchte`, `<p class="muted">${esc(e.data.name)}</p>
     <ul class="log plain">${now.slots.map((name, i) => (!name && i !== now.slot ? '' : `<li><button type="button" data-slot="${i}"${i === now.slot ? ' aria-current="true"' : ''}><span>${programName(now, i)}<span class="muted small">${i === now.slot ? [t`läuft gerade`, running && lampFacts(now)].filter(Boolean).join(' · ') : t`antippen, um es laufen zu lassen`}</span></span></button></li>`)).join('')}</ul>
     ${others.length ? `<fieldset class="values"><legend>${t`Auch ändern`}</legend><div class="chips">${others.map((o) => `<label><input type="checkbox" name="mate" value="${esc(o.id)}"${mates && L.isFor(mates, o.data.name) ? ' checked' : ''}><span>${esc(o.data.name)}</span></label>`).join('')}</div></fieldset>` : ''}
     ${running ? `${stepper(t`Gesamtstärke`, 'level', now.level, 1, t`in %`)}
-    <button type="button" class="btn" data-do="level">${t`Gesamtstärke ändern`}</button>
-    <button type="button" class="btn soft" data-do="edit">${t`Programm bearbeiten`}</button>
+    <fieldset class="values"><legend>${t`Einzelne Kanäle, Höchstwert in %`}</legend><div data-mini></div>
+      ${L.FLARE.map((k, n) => `<div class="mix" style="--c:${L.channelColor(k)}"><span>${L.channelName(k)}</span><input type="range" min="0" max="100" value="${peaks[n]}" data-mix="${n}" aria-label="${L.channelName(k)}"><input data-mix="${n}" value="${peaks[n]}" inputmode="numeric" autocomplete="off" maxlength="3" aria-label="${t`${L.channelName(k)} in %`}"></div>`).join('')}
+      <p class="muted small">${t`Ein Regler hebt oder senkt den Kanal über den ganzen Tag. Die Uhrzeiten bleiben gleich.`}</p></fieldset>
+    <button type="button" class="btn" data-do="mix">${t`Weiter zur Rückfrage`}</button>
+    <button type="button" class="btn soft" data-do="edit">${t`Zeitpunkte bearbeiten`}</button>
     <button type="button" class="btn soft" data-do="copy">${t`Programm kopieren`}</button>` : ''}
     <button type="button" class="btn soft" data-do="new">${t`Neues Programm`}</button>
     ${old.length ? `<details><summary>${t`Frühere Stände (${old.length})`}</summary><ul class="log plain">${old.map((x, i) => `<li><button type="button" data-old="${i}"><span>${t`geändert ${agoMs(x.at)}`}<span class="muted small">${lampFacts(x)}</span></span></button></li>`).join('')}</ul></details>` : ''}
@@ -1802,21 +1807,52 @@ function openPrograms(id, now) {
     const { slot, old: i, do: act } = b.dataset;
     if (slot !== undefined) { if (Number(slot) !== now.slot) ask({ kind: 'select', slot: Number(slot) }); return; }
     if (i !== undefined) { ask({ kind: 'update', points: old[i].points, level: old[i].level }); return; }
-    if (act === 'level') {
+    if (act === 'mix') {
       const level = C.parseNumber(form.elements.level.value);
-      if (!Number.isInteger(level) || level < 0 || level > 100) say(BAD_SHARE);
-      else if (level === now.level) say(t`Die Gesamtstärke ist schon so eingestellt.`);
-      else ask({ kind: 'update', points: now.points, level });
+      const points = mixed();
+      if (!points || !Number.isInteger(level) || level < 0 || level > 100) say(BAD_SHARE);
+      else if (Direct.sameProgram(now, { points, level })) say(t`Du hast noch nichts geändert.`);
+      else ask({ kind: 'update', points, level }, () => openPrograms(id, now, { level, points }));
       return;
     }
     if (act !== 'edit' && !now.slots.includes('')) { say(Direct.FULL); return; }
-    const own = { points: now.points, level: now.level };
-    if (act === 'edit') openProgramForm(t`Programm bearbeiten`, { ...own, kind: 'update' }, ask, again);
+    // Schon verstellte Regler mitnehmen
+    const own = { points: now.points, level: now.level, base: now };
+    if (running) {
+      const level = C.parseNumber(form.elements.level.value);
+      own.points = mixed();
+      own.level = level;
+      if (!own.points || !Number.isInteger(level) || level < 0 || level > 100) { say(BAD_SHARE); return; }
+    }
+    const again = () => openPrograms(id, now, running ? own : undefined);
+    if (act === 'edit') openProgramForm(t`Zeitpunkte bearbeiten`, { ...own, kind: 'update' }, ask, again);
     else if (act === 'copy') openProgramForm(t`Programm kopieren`, { ...own, kind: 'create', name: copyName(now) }, ask, again);
     else openProgramForm(t`Neues Programm`, { points: SAMPLE, level: running ? Math.min(50, now.level) : 50, kind: 'create', name: '', fresh: true }, ask, again);
   };
   // Eingabetaste im Feld ist kein Speichern
-  form.onsubmit = (ev) => { ev.preventDefault(); form.querySelector('[data-do=level]')?.click(); };
+  form.onsubmit = (ev) => { ev.preventDefault(); form.querySelector('[data-do=mix]')?.click(); };
+  if (!running) return;
+  const boxes = [...form.querySelectorAll('input[data-mix]:not([type=range])')];
+  /** Punkte nach den Reglern, null bei ungültiger Eingabe. Unberührte Kanäle bleiben genau, wie sie sind. */
+  const mixed = () => {
+    const to = boxes.map((b) => (/^\d{1,3}$/.test(b.value.trim()) ? Number(b.value) : NaN));
+    if (!to.every((v) => v <= 100)) return null;
+    // Immer vom Stand der Leuchte aus rechnen, sonst sammeln sich Rundungsfehler
+    const single = to.map((v, n) => (v === peaks[n] ? now.points : L.scaleFlare(now.points, n, v)));
+    return now.points.map((x, i) => [x[0], ...L.FLARE.map((_, n) => single[n][i][n + 1])]);
+  };
+  const mini = () => { const points = mixed(); if (points) $('[data-mini]', form).innerHTML = lightMini({ channels: lampChannels(points) }); };
+  form.oninput = (ev) => {
+    const n = ev.target.dataset.mix;
+    if (n === undefined) return;
+    form.querySelectorAll(`[data-mix="${n}"]`).forEach((x) => { if (x !== ev.target) x.value = ev.target.value; });
+    mini();
+  };
+  if (draft) {
+    form.elements.level.value = draft.level;
+    form.querySelectorAll('[data-mix]').forEach((x) => { x.value = Math.max(...draft.points.map((y) => y[Number(x.dataset.mix) + 1])); });
+  }
+  mini();
 }
 const BAD_SHARE = t`Bitte ganze Zahlen von 0 bis 100 % eingeben.`;
 function copyName(now) {
@@ -1863,6 +1899,8 @@ function openProgramForm(title, prog, done, cancel) {
   const form = $('form', sheet);
   const box = $('[data-points]', form);
   const draw = (open) => { box.innerHTML = points.map((x, i) => row(x, i, i === open)).join(''); chart(); };
+  /** Offen zeigen, damit die Felder der Kanäle zu sehen sind */
+  const strongest = () => points.reduce((a, x, i) => (Math.max(...x.slice(1)) > Math.max(...points[a].slice(1)) ? i : a), 0);
   const chart = () => { $('[data-chart]', form).innerHTML = lightChart(lampChannels(points)); watchLight(lampChannels(points)); };
   /** Übernimmt die Felder in points; error nennt das erste Problem */
   function collect() {
@@ -1906,9 +1944,9 @@ function openProgramForm(title, prog, done, cancel) {
     const o = saved[Number(ev.target.value)];
     points = (ev.target.value ? o.points : SAMPLE).map((x) => [...x]);
     form.elements.level.value = ev.target.value ? o.level : prog.level;
-    draw();
+    draw(strongest());
   };
-  draw();
+  draw(strongest());
 }
 
 /** Was op an einer Leuchte bewirkt: {op} mit dem Platz dieser Leuchte oder {error} */
