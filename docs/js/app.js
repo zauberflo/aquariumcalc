@@ -20,6 +20,7 @@ import { createAccountUi, privacyPage } from './account-ui.js';
 import * as D from './dosing.js';
 import * as G from './devices.js';
 import * as Feed from './feed.js';
+import { TOPICS, pieces, topic } from './help.js';
 import { pushUrl } from './firebase-config.js';
 
 const { PARAMS, DOSED } = C;
@@ -542,7 +543,8 @@ function welcome() {
     return `<section class="card stack wide"><h2>${t`Willkommen bei AquaCalc`}</h2>
       <p>${t`Die App begleitet dein Riffaquarium: Wasserwerte, Dosierung, Aufgaben, Tiere und Fotos. Ein Konto brauchst du nicht, alles bleibt auf diesem Gerät.`}</p>
       <div class="btns"><button class="btn" data-act="tankedit" data-id="${tanks.active}">${t`Aquarium einrichten`}</button>
-      <button class="btn soft" data-act="takeover">${t`Vorhandene Daten einlesen`}</button>${account.welcome()}</div>
+      <button class="btn soft" data-act="takeover">${t`Vorhandene Daten einlesen`}</button>${account.welcome()}
+      <button class="btn soft" data-act="help">${t`Wie funktioniert das?`}</button></div>
       ${langPick()}</section>`;
   }
   return `<section class="card stack wide"><h2>${t`Los geht’s mit ${esc(tankName())}`}</h2>
@@ -732,6 +734,7 @@ function translatePage() {
   if (lang === 'de') return;
   $('link[rel=manifest]').href = 'manifest.en.webmanifest';
   $('meta[name=description]').content = t`Riffaquarium im Griff: Wasserwerte, Dosierung, Rechner, Aufgaben und Tiere.`;
+  $('#help span').textContent = t`Hilfe`;
   const nav = $('.nav');
   nav.setAttribute('aria-label', t`Bereiche`);
   $('.add', nav).setAttribute('aria-label', t`Eintrag hinzufügen`);
@@ -1761,6 +1764,40 @@ function openEdit(id) {
   });
 }
 
+// --- Hilfe ------------------------------------------------------------
+const actionBtn = ([label, data], cls = '') => `<button type="button" class="btn${cls}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
+/** Was in diesem Aquarium als Nächstes zu tun ist: Überschrift, Text und Knopf. */
+function nextStep() {
+  const s = store.settings;
+  const list = store.entries;
+  const day = C.today();
+  const today = [t`Zur Seite „Heute“`, { act: 'show', to: 'today' }];
+  const measure = [t`Messung eintragen`, { act: 'add' }];
+  if (s.updatedAt === 0 && !list.length) return [t`Aquarium einrichten`, t`Gib deinem Aquarium einen Namen und trag das Volumen ein.`, [t`Aquarium einrichten`, { act: 'tankedit', id: tanks.active }]];
+  const due = R.tasks(list, day).filter((e) => e.left <= 0);
+  if (due.length) return [due.length === 1 ? t`1 Aufgabe fällig` : t`${due.length} Aufgaben fällig`, due.map((e) => esc(e.data.text)).join(', '), today];
+  if (s.system !== 'none' && ['kh', 'ca'].every((p) => C.doseOn(list, p, day) === null)) return [t`Pumpendosis fehlt`, t`Ohne die laufende Tagesdosis lässt sich kein Verbrauch berechnen.`, [t`Pumpendosis eintragen`, { act: 'add', type: 'd' }]];
+  if (!['kh', 'ca'].some((p) => C.consumption(list, p, s))) return [t`Noch keine Empfehlung`, `${t`Dafür braucht es zwei Messungen von KH oder Calcium an verschiedenen Tagen, am besten mit mindestens 3 Tagen Abstand.`}${changedNote(list)}`, measure];
+  const last = ['kh', 'ca'].map((p) => C.measurements(list, p).at(-1)?.date ?? '').sort().at(-1);
+  if (C.daysBetween(last, day) > 7) return [t`Messung eintragen`, t`Es ist Zeit für eine neue Messung. Die letzte war ${ago(last)}.`, measure];
+  if (C.recommend(list, s, day)?.changed || (s.system === 'separate' && solutions(s).some((p) => C.plan(list, p, s, day)?.changed))) return [t`Empfohlene Tagesdosis`, t`AquaCalc empfiehlt dir eine neue Tagesdosis.`, [t`Tagesdosis ansehen`, today[1]]];
+  return [t`Du musst gerade nichts tun`, t`Die letzte Messung von KH oder Calcium war ${ago(last)}.`];
+}
+function openHelp() {
+  const [title, text, button] = nextStep();
+  openSheet(t`Hilfe`, `<section class="note stack"><div><p class="muted small">${t`Dein nächster Schritt`}</p><h3>${title}</h3><p>${text}</p></div>${button ? actionBtn(button) : ''}</section>
+    <h3>${t`Was möchtest du wissen?`}</h3>
+    ${TOPICS.map((g) => `<section><h4>${g.name}</h4><ul class="log plain topics">${g.items.map((x) => `<li><button type="button" data-act="topic" data-key="${x.key}">${x.title}</button></li>`).join('')}</ul></section>`).join('')}`);
+}
+/** Beschriftungen fett, Symbole so, wie sie in der App aussehen. */
+const helpText = (text) => pieces(text).map((p) => (p.label ? `<b>${p.label}</b>` : p.icon ? $({ plus: '.nav .add svg', setup: '#setup svg' }[p.icon]).outerHTML : p.text)).join('');
+function openTopic(key) {
+  const x = topic(key);
+  openSheet(x.title, `<ol class="steps big">${x.steps.map((s) => `<li><span>${helpText(s)}</span></li>`).join('')}</ol>
+    ${x.note ? `<p class="note">${helpText(x.note)}</p>` : ''}${x.go ? actionBtn(x.go) : ''}
+    <button type="button" class="btn soft" data-act="help">${t`Zurück zur Hilfe`}</button>`);
+}
+
 // --- Übernahme alter Daten, Sicherung ----------------------------------
 function takeOver(tables) {
   const r = convertLegacy(tables, C.today());
@@ -1866,6 +1903,9 @@ async function copy(text, msg) {
 
 // --- Ereignisse -------------------------------------------------------
 const actions = {
+  help: openHelp,
+  topic: (d) => openTopic(d.key),
+  show: (d) => { sheet.close(); if (d.tab) histTab = d.tab; go(d.to); },
   lang: (d) => switchLang(d.v),
   add: (d) => openAdd(d.type),
   addtype: (d) => { const date = ($('form', sheet).elements.date && readDate($('form', sheet))) ?? C.today(); addState.type = d.v; drawAdd(date); },

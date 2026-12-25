@@ -14,6 +14,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 - **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, EcoTech und AquaIllumination) oder von Hand.
 - **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
 - **Mehrere Aquarien**, jedes mit eigenen Daten.
+- **Hilfe:** Schritt für Schritt, mit Hinweis auf den nächsten Schritt.
 - **Deutsch und Englisch.**
 
 Ohne Anmeldung bleiben alle Einträge auf dem Gerät. Wer mehrere Geräte nutzt, kann freiwillig dazunehmen:
@@ -54,6 +55,7 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | `docs/js/push.js`, `webpush.js` | Mitteilungen: Anmeldung und Abgleich mit dem Dienst, Zeitplan und Verschlüsselung |
 | `docs/js/devices.js`, `feed.js` | Geräte nach Herstellern, Vorlagen für Home Assistant, Messwerte abholen |
 | `push-service/` | Dienst bei Cloudflare: Mitteilungen und Messwerte von Geräten |
+| `docs/js/help.js`, `help.en.js` | Hilfe: Themen mit Schritten, deutsch und englisch |
 | `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
 | `docs/js/account.js`, `cloud.js`, `crypt.js` | Profil über Firebase, verschlüsselte Sicherung und Abgleich aller Aquarien |
 | `docs/js/drive.js` | Fotos im eigenen Google Drive |
@@ -76,6 +78,8 @@ ersten Start; die Wahl gilt für das Gerät. Selbst Eingegebenes wird nicht übe
 Im Code steht der deutsche Text als ``t`Neues Aquarium` ``. Er ist der Schlüssel zur englischen Fassung in `en.js`,
 Werte heißen dort `{0}`, `{1}`. `npm test` meldet fehlende und überflüssige Übersetzungen. Mitteilungen
 kommen in der Sprache des Geräts, ihre Texte stehen in `webpush.js`.
+
+Die Hilfe nennt Knöpfe beim Namen. Wer eine Beschriftung in der App ändert, muss sie in `help.js` und `help.en.js` nachziehen; `npm test` meldet sonst einen Fehler.
 
 ## Rechnung
 

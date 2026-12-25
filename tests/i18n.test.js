@@ -8,7 +8,7 @@ import { SPECIES } from '../docs/js/species.js';
 
 const dir = new URL('../docs/js/', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8');
-const files = readdirSync(dir).filter((f) => f.endsWith('.js') && !['en.js', 'species.en.js'].includes(f));
+const files = readdirSync(dir).filter((f) => f.endsWith('.js') && !['en.js', 'help.en.js', 'species.en.js'].includes(f));
 
 /** Alle Vorlagen t`…` im Code als Schlüssel, auch verschachtelte. */
 function keysIn(code) {
@@ -81,5 +81,5 @@ test('Werte einsetzen', () => {
 
 test('Alle Dateien der App stehen in der Offline-Liste', () => {
   const sw = readFileSync(new URL('../docs/sw.js', import.meta.url), 'utf8');
-  for (const f of files.concat('en.js', 'species.en.js')) if (f !== 'demo-photos.js') assert.ok(sw.includes(`'${f.slice(0, -3)}'`), f);
+  for (const f of files.concat('en.js', 'help.en.js', 'species.en.js')) if (f !== 'demo-photos.js') assert.ok(sw.includes(`'${f.slice(0, -3)}'`), f);
 });
