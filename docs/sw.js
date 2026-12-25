@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v20';
+const CACHE = 'aquacalc-v21';
 const FILES = ['./', 'style.css', 'datenschutz.html', 'privacy.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'dosing', 'drive', 'en', 'exif', 'firebase-config', 'i18n', 'icp', 'legacy', 'lights', 'photos', 'push', 'reef', 'sheet', 'species', 'species.en', 'store', 'tanks', 'tools', 'viewer', 'webpush'].map((f) => `js/${f}.js`)];
+  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'dosing', 'drive', 'en', 'exif', 'firebase-config', 'i18n', 'icp', 'legacy', 'lights', 'photos', 'push', 'reef', 'sheet', 'species', 'species-pictures', 'species.en', 'store', 'tanks', 'tools', 'viewer', 'webpush'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -16,8 +16,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    // pdf.js ist groß und ändert sich nie: beim ersten Gebrauch laden, danach aus dem Cache
-    if (e.request.url.includes('/vendor/')) {
+    // pdf.js und die Bilder der Arten ändern sich nie: beim ersten Gebrauch laden, danach aus dem Cache
+    if (/\/(vendor|species)\//.test(e.request.url)) {
       const hit = await cache.match(e.request);
       if (hit) return hit;
       const res = await fetch(e.request);

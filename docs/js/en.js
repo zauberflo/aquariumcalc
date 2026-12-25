@@ -930,4 +930,10 @@ export const EN = {
   'Bitte mindestens einen Kanal oder eine Notiz eintragen.': 'Please enter at least one channel or a note.',
   'Einstellung dieses Tages ersetzt': 'Setting for this day replaced',
   'Einstellung gespeichert': 'Setting saved',
+
+  /* Bilder der Arten */
+  'Foto: {0}': 'Photo: {0}',
+  'zugeschnitten und verkleinert': 'cropped and resized',
+  'Das Bild zeigt eine Koralle der Gattung {0}.': 'The picture shows a coral of the genus {0}.',
+  'Foto wieder entfernen': 'Remove photo again',
 };
