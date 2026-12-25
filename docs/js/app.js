@@ -1692,7 +1692,8 @@ function openGadget(id) {
     ${!way && have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
     ${G.isLight(d) ? gadgetLight(d) : ''}
     ${d.host ? `${outLink(`http://${d.host}`, t`Seite des Geräts öffnen`)}<p class="muted small">${t`Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.`}</p>` : ''}
-    ${Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte über Home Assistant holen`}</button>` : ''}
+    ${!G.givesOf(d) && !d.key ? `<p class="muted small">${t`Dieses Gerät misst keine Wasserwerte. Eine Verbindung zu Home Assistant brauchst du dafür nicht.`}</p>`
+    : Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte über Home Assistant holen`}</button>` : ''}
     <button type="button" class="btn soft" data-act="gadgetedit" data-id="${esc(id)}">${t`Gerät ändern`}</button>
     <button type="button" class="btn danger" data-act="gadgetdelete" data-id="${esc(id)}">${t`Gerät löschen`}</button>`);
 }
@@ -1744,7 +1745,8 @@ function openGadgetLink(id) {
   const { data: d } = e;
   const m = G.MAKERS[d.maker];
   const box = (p) => field(nameOf(p), `s:${p}`, d.sensors[p] ?? '', SENSOR_HINT[p] ?? '', 'text').replace(' maxlength="60"', ' maxlength="120" autocapitalize="none" spellcheck="false" placeholder="sensor.…"');
-  const more = G.FEED.filter((p) => !m.gives.includes(p));
+  const gives = G.givesOf(d) ?? [];
+  const more = G.FEED.filter((p) => !gives.includes(p));
   openSheet(t`Messwerte über Home Assistant holen`, `<p>${t`Home Assistant liest das Gerät rund um die Uhr aus und schickt die Werte alle 15 Minuten hierher. Du siehst sie dann auch am iPhone und unterwegs. Dafür brauchst du ein laufendes Home Assistant.`}</p>
     ${m.url ? `<h3>${t`1. Gerät in Home Assistant einbinden`}</h3>
     <p>${m.official ? t`Die Erweiterung für ${m.name} gehört zu Home Assistant.` : t`Für ${m.name} gibt es eine Erweiterung von Freiwilligen, nicht vom Hersteller. Prüfe selbst, ob du ihr vertraust.`}${m.via ? ` ${t`Sie verbindet sich ${G.VIA[m.via]}.`}` : ''}</p>` : ''}
@@ -1752,7 +1754,7 @@ function openGadgetLink(id) {
     ${m.url ? outLink(m.url, t`Anleitung der Erweiterung`) : ''}
     <h3>${m.url ? t`2. Messfühler eintragen` : t`1. Messfühler eintragen`}</h3>
     <p class="muted small">${t`Die Kennung steht in Home Assistant in den Einstellungen der Entität, zum Beispiel sensor.riff_temperatur.`}</p>
-    ${m.gives.map(box).join('')}
+    ${gives.map(box).join('')}
     <details${more.some((p) => d.sensors[p]) ? ' open' : ''}><summary>${t`Weitere Werte`}</summary>${more.map(box).join('')}</details>
     <button class="btn">${d.key ? t`Speichern und Vorlagen zeigen` : t`Verbindung anlegen`}</button>
     ${d.key ? `<button type="button" class="btn danger" data-act="gadgetoff" data-id="${esc(id)}">${t`Verbindung trennen`}</button>` : ''}`, (f) => {

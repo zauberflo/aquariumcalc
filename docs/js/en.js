@@ -961,6 +961,7 @@ export const EN = {
   'Jetzt im WLAN auslesen': 'Read now on Wi-Fi',
   'Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis. Danach liest AquaCalc das Gerät bei jedem Öffnen aus. Am iPhone nimmst du den Weg über Home Assistant.': 'Works in Chrome on a computer and on Android when you are on the same Wi-Fi. Chrome asks for permission once. After that, AquaCalc reads the device every time you open it. On iPhone, use Home Assistant instead.',
   'Diese Abfrage ist nach der Beschreibung des Herstellers gebaut und noch an keinem echten Gerät geprüft.': 'This is built from the manufacturer’s description and hasn’t been checked on a real device yet.',
+  'Dieses Gerät misst keine Wasserwerte. Eine Verbindung zu Home Assistant brauchst du dafür nicht.': 'This device doesn’t measure water parameters. You don’t need a Home Assistant connection for it.',
   'Wird ausgelesen …': 'Reading …',
   'Das Auslesen ist fehlgeschlagen.': 'Reading failed.',
   'Unter dieser IP-Adresse antwortet ein anderes Gerät von Reef Factory.': 'A different Reef Factory device answers at this IP address.',

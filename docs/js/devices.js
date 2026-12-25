@@ -12,7 +12,7 @@ export const FEED = ['temp', 'ph', 'sal', 'kh', 'ca', 'mg'];
 export const AUTO = ['temp', 'ph', 'sal'];
 
 const gh = (path) => `https://github.com/${path}`;
-/** models: Vorschläge; gives: Werte, die die Erweiterung laut Beschreibung liefern kann; via: 'lan', 'cloud' oder 'bt' */
+/** models: Vorschläge; gives: Werte, die die Erweiterung laut Beschreibung liefern kann, genauer in givesOf(); via: 'lan', 'cloud' oder 'bt' */
 export const MAKERS = {
   reeffactory: { name: 'Reef Factory', url: gh('patrickk88/reef-factory-local'), via: 'lan', gives: ['temp'],
     models: ['Thermo Control', 'Reef Flare Pro S', 'Reef Flare Pro M', 'Reef Flare Pro L', 'Level Keeper', 'Dosing Pump Pro X4', 'Smart Feeder', 'Base Pump', 'Smart Roller'],
@@ -38,6 +38,24 @@ export const MAKERS = {
 const LIGHTS = /flare|mitras|led|radion|hydra|prime|orbit|leuchte|light/i;
 /** Leuchten bekommen auf ihrem Blatt die hinterlegten Lichteinstellungen (Einträge vom Typ l) */
 export const isLight = (d) => LIGHTS.test(d.model || d.name) && !/controller|control/i.test(d.model);
+// Was einzelne Modelle messen, wo es vom Hersteller abweicht; leer = keine Wasserwerte. Die Reef Flare meldet zwar eine
+// Temperatur, aber die ihres Gehäuses. Was hier fehlt, gilt als unbekannt und bekommt die Werte des Herstellers.
+const none = (...models) => models.map((x) => [x, []]);
+const BY_MODEL = {
+  reeffactory: none('Level Keeper', 'Dosing Pump', 'Smart Feeder', 'Base Pump', 'Smart Roller'),
+  ghl: [['KH Director', ['kh', 'ph']], ['ION Director', ['ca', 'mg']]],
+  redsea: none('ReefDose', 'ReefMat', 'ReefRun', 'ReefWave'),
+  neptune: [['Trident', ['kh', 'ca', 'mg']]],
+  focustronic: [['Mastertronic', ['kh', 'ca', 'mg']], ...none('Dosetronic')],
+  mobius: none('VorTech', 'Vectra', 'Versa'),
+  eheim: none('reeflexUV+e', 'professionel 5e', 'classicVARIO+e'),
+};
+/** Wasserwerte, die dieses Gerät liefern kann; null = es misst sicher keine */
+export function givesOf(d) {
+  const model = (d.model || d.name).toLowerCase();
+  const own = BY_MODEL[d.maker]?.find(([x]) => model.startsWith(x.toLowerCase()))?.[1] ?? (isLight(d) ? [] : null);
+  return own ? (own.length ? own : null) : MAKERS[d.maker].gives;
+}
 export const VIA = { lan: t`im eigenen WLAN`, cloud: t`über das Internet`, bt: t`über Bluetooth` };
 
 export const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
