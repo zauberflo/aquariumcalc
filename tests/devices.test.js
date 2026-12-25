@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { tidy } from '../push-service/worker.js';
-import { byMaker, cleanHost, dailyEntries, haAutomation, haCommand, isLight, latest, MAKERS, newKey } from '../docs/js/devices.js';
+import { byMaker, cleanHost, dailyEntries, givesOf, haAutomation, haCommand, isLight, latest, MAKERS, newKey } from '../docs/js/devices.js';
 import { cleanEntry, mergeEntries } from '../docs/js/store.js';
 import { fakeD1 } from './fake-d1.js';
 
@@ -80,6 +80,14 @@ test('Geräte: fremde Daten werden bereinigt', () => {
   assert.deepEqual(byMaker([e]).map(([id]) => id), ['other']);
   for (const m of Object.values(MAKERS)) assert.ok(m.name && Array.isArray(m.gives) && (!m.url || m.url.startsWith('https://')));
   assert.deepEqual([{ model: 'Reef Flare Pro L' }, { model: 'ReefLED' }, { model: 'Thermo Control' }, { model: '', name: 'Leuchte links' }].map(isLight), [true, true, false, true]);
+});
+
+test('Nur Geräte, die Wasserwerte messen, bekommen Messfühler angeboten', () => {
+  const gives = (maker, model, name = model) => givesOf({ maker, model, name });
+  for (const [maker, model] of [['reeffactory', 'Reef Flare Pro L'], ['reeffactory', 'Dosing Pump Pro X4'], ['redsea', 'ReefLED'], ['redsea', 'ReefWave'], ['ghl', 'Mitras'], ['eheim', 'reeflexUV+e'], ...MAKERS.mobius.models.map((m) => ['mobius', m])]) assert.equal(gives(maker, model), null, model);
+  assert.equal(gives('other', '', 'Leuchte links'), null);
+  assert.deepEqual([gives('reeffactory', 'Thermo Control'), gives('redsea', 'ReefControl'), gives('neptune', 'Trident'), gives('other', 'Eigenbau')], [['temp'], ['temp', 'ph', 'sal'], ['kh', 'ca', 'mg'], ['temp']]);
+  assert.deepEqual(gives('eheim', 'thermocontrol+e'), []); // unbekannt, bleibt möglich
 });
 
 test('Vorlagen für Home Assistant', () => {
