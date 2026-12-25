@@ -137,9 +137,15 @@ const views = {
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
     let month = '';
+    let day = '';
     const log = sorted.map((e) => {
+      if (e.type === 'm' && e.date === day) return ''; // steht schon beim ersten Wert des Tages
       const m = monthName(e.date);
       const head = m === month ? '' : `<li><h3>${esc(month = m)}</h3></li>`;
+      if (e.type === 'm') {
+        day = e.date;
+        return `${head}<li class="measured"><span class="muted num">${dateShort(day)}</span>${dayDials(sorted.filter((x) => x.type === 'm' && x.date === day))}</li>`;
+      }
       return `${head}<li><button data-act="edit" data-id="${esc(e.id)}"><span class="muted num">${dateShort(e.date)}</span>
         <span class="${e.param}"><i class="key ${e.param}"></i>${entryTitle(e)}</span><b>${entryValue(e)}</b></button></li>`;
     }).join('');
@@ -257,24 +263,35 @@ const TARGETS = { kh: 'khTarget', ca: 'caTarget', mg: 'mgTarget' };
 const nameOf = (p) => PARAM_NAMES[p] ?? R.EXTRA[p].name;
 const rangeText = (p, s) => R.rangeOf(p, s).map((n) => val(p, n)).join('\u2060–\u2060'); // ohne Umbruch am Strich
 const rateText = (p, v, s) => { const [lo, hi] = R.rangeOf(p, s); const r = R.rating(p, v, s); return r < 0 ? t`unter ${val(p, lo)}` : r > 0 ? t`über ${val(p, hi)}` : t`im Bereich`; };
-/** Skala mit grün markiertem Bereich. Ohne Wert bleibt der Zeiger weg, target setzt einen Strich beim Wunschwert. */
-function gauge(p, value, s, target) {
-  const g = R.gauge(p, value ?? 0, s);
-  return `<span class="gauge" aria-hidden="true"><i class="zone" style="left:${g.from}%;width:${g.to - g.from}%"></i>${target > 0 ? `<i class="wish" style="left:${R.gauge(p, target, s).at}%"></i>` : ''}<i class="pin${value !== undefined && R.rating(p, value, s) ? ' out' : ''}" style="left:${g.at}%"${value === undefined ? ' hidden' : ''}></i></span>`;
+const LEVELS = ['good', 'off', 'crit']; // Farben je Stufe aus R.level
+const shortName = (p) => (p === 'kh' ? 'KH' : nameOf(p));
+/** Gerade Skala im Eingabeformular; der Zeiger erscheint beim Tippen. */
+const gauge = (p, s) => `<span class="gauge" aria-hidden="true">${R.gauge(p, 0, s).zones.map(([a, b, l]) => `<i class="${LEVELS[l]}" style="left:${a}%;width:${b - a}%"></i>`).join('')}<i class="pin" hidden></i></span>`;
+/** Runde Skala mit dem Wert in der Mitte: grün = empfohlen, gelb = knapp daneben, rot = deutlich daneben. */
+function dial(p, value, s, target) {
+  const g = R.gauge(p, value, s);
+  const point = (pct, r) => { const a = ((135 + pct * 2.7) * Math.PI) / 180; return `${(50 + r * Math.cos(a)).toFixed(1)} ${(50 + r * Math.sin(a)).toFixed(1)}`; };
+  const arc = ([a, b, l]) => `<path class="${LEVELS[l]}" d="M${point(a, 42)}A42 42 0 ${(b - a) * 2.7 > 180 ? 1 : 0} 1 ${point(b, 42)}"/>`;
+  const wish = target > 0 ? R.gauge(p, target, s).at : null;
+  const [x, y] = point(g.at, 42).split(' ');
+  return `<span class="dial"><svg viewBox="0 0 100 100" aria-hidden="true">${g.zones.map(arc).join('')}${wish === null ? '' : `<path class="wish" d="M${point(wish, 30)}L${point(wish, 37)}"/>`}
+    <circle class="${LEVELS[R.level(p, value, s)]}" cx="${x}" cy="${y}" r="6.5"/></svg><b>${val(p, value)}</b><small>${R.info(p).unit}</small></span>`;
 }
-/** Alle gemessenen Werte untereinander, jeder mit seinem empfohlenen Bereich. */
+/** Alle gemessenen Werte nebeneinander, jeder mit seinem empfohlenen Bereich. */
 function valuesCard(list, s) {
   const rows = ['kh', 'ca', ...R.EXTRA_KEYS.filter((p) => s.active.includes(p))].map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
   if (!rows.length) return '';
   const off = rows.filter(([p, m]) => R.rating(p, m.value, s)).length;
   const wish = (p) => (p === 'mg' && !(s.mgFactor > 0) ? 0 : s[TARGETS[p]]);
   return `<section class="card stack wide"><div class="row"><h2>${t`Messwerte`}</h2><span class="small ${off ? 'off' : 'ok'}">${off ? t`${off} von ${rows.length} außerhalb` : t`alle im Bereich`}</span></div>
-    <ul class="gauges">${rows.map(([p, m]) => `<li><button type="button" data-act="trend" data-param="${p}">
-      <span class="gname">${nameOf(p)}</span><span class="gval">${val(p, m.value)} <small>${R.info(p).unit}</small></span>
-      ${gauge(p, m.value, s, wish(p))}
-      <span class="small muted">${t`Empfohlen ${rangeText(p, s)}`}</span><span class="small gstate"><span class="${R.rating(p, m.value, s) ? 'off' : 'good'}">${rateText(p, m.value, s)}</span><span class="muted">, ${ago(m.date)}</span></span></button></li>`).join('')}</ul>
-    <p class="muted small"><i class="swatch"></i>${t`empfohlener Bereich`} <i class="wishkey"></i>${t`dein Wunschwert`}</p></section>`;
+    <ul class="dials">${rows.map(([p, m]) => `<li><button type="button" data-act="trend" data-param="${p}">${dial(p, m.value, s, wish(p))}
+      <span class="gname">${shortName(p)}</span><span class="small ${LEVELS[R.level(p, m.value, s)]}">${rateText(p, m.value, s)}</span>
+      <span class="small muted"><span class="sr">${t`empfohlener Bereich`} </span>${rangeText(p, s)}</span><span class="small muted">${ago(m.date)}</span></button></li>`).join('')}</ul>
+    <p class="muted small"><i class="swatch good"></i>${t`empfohlener Bereich`} <i class="wishkey"></i>${t`dein Wunschwert`}</p></section>`;
 }
+/** Messungen eines Tages nebeneinander im Logbuch. */
+const dayDials = (list) => `<ul class="dials day">${R.RANGE_KEYS.flatMap((p) => list.filter((e) => e.param === p)).map((e) => `<li><button type="button" data-act="edit" data-id="${esc(e.id)}">${dial(e.param, e.value, store.settings)}
+  <span class="gname">${shortName(e.param)}</span></button></li>`).join('')}</ul>`;
 
 function taskRow(e) {
   const when = e.left < 0 ? t`seit ${-e.left} ${e.left === -1 ? t`Tag` : t`Tagen`} fällig` : e.left === 0 ? t`heute fällig` : e.left === 1 ? t`morgen` : t`in ${e.left} Tagen`;
@@ -880,9 +897,9 @@ function valueTile(p) {
   const list = R.METERS[p];
   const unit = list ? `<select class="meter${R.meterFor(p, s) ? ' set' : ''}" data-meter="${p}" aria-label="${t`Messgerät für ${nameOf(p)}`}">${options([['', R.info(p).unit],
     ...list.map((m) => [m.id, `${m.name} (${m.unit})`])], R.meterFor(p, s)?.id ?? '')}</select>` : `<span class="muted small">${R.info(p).unit}</span>`;
-  return `<div class="vtile"><label for="v-${p}">${p === 'kh' ? 'KH' : nameOf(p)}</label>${unit}
+  return `<div class="vtile"><label for="v-${p}">${shortName(p)}</label>${unit}
     <input id="v-${p}" name="${p}" inputmode="decimal" autocomplete="off" aria-describedby="r-${p} s-${p}">
-    ${gauge(p, undefined, s)}
+    ${gauge(p, s)}
     <span class="small muted" id="r-${p}">${t`Empfohlen ${rangeText(p, s)}`}</span>
     <output class="small muted" id="s-${p}" data-state="${p}" data-last="${esc(last ? t`zuletzt ${val(p, last.value)}, ${ago(last.date)}` : t`noch nie gemessen`)}"></output>
     <output class="calcline small" data-out="${p}"></output></div>`;
@@ -901,12 +918,12 @@ function showReadings() {
     const digits = R.info(p).digits + (p === 'kh' ? 1 : 0);
     const state = $(`[data-state="${p}"]`, sheet);
     const good = raw !== '' && stored >= 0;
-    const rate = good ? R.rating(p, stored, store.settings) : 0;
+    const tone = good ? LEVELS[R.level(p, stored, store.settings)] : 'muted';
     state.textContent = good ? rateText(p, stored, store.settings) : state.dataset.last;
-    state.className = `small ${!good ? 'muted' : rate ? 'off' : 'good'}`;
+    state.className = `small ${tone}`;
     const pin = $('.pin', state.parentElement);
     pin.hidden = !good;
-    pin.classList.toggle('out', rate !== 0);
+    pin.className = `pin ${tone}`;
     if (good) pin.style.left = `${R.gauge(p, stored, store.settings).at}%`;
     if (!raw || (!meter && stored === value)) { out.textContent = ''; return; }
     if (!(value >= 0)) { out.textContent = t`Außerhalb des Messbereichs`; return; }

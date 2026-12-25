@@ -5,6 +5,7 @@
   --kh: #0a6fc2; --ca: #e0573e; --mg: #3f8f6b;
   --hero-a: #0b4f8f; --hero-b: #1c7fc4;
   --warn: #8a5300; --warn-bg: #fdf0d8; --good: #12664a; --bad: #b3261e;
+  --z-good: #35a873; --z-off: #ecb22e; --z-crit: #dc4b3e;
   /* Systemleisten am Rand; links und rechts verschieden, z. B. iPhone Duo mit Leiste nur auf einer Seite */
   --left: env(safe-area-inset-left, 0px); --right: env(safe-area-inset-right, 0px);
   --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -15,6 +16,7 @@
     --ink: #e6f1f5; --muted: #9ab6c3; --accent: #6db5f5; --on-accent: #05202f;
     --kh: #3d92e6; --ca: #e2674f; --mg: #58b48a; --hero-a: #0a3d6e; --hero-b: #14639c;
     --warn: #f5c873; --warn-bg: #3a2e14; --good: #6fd3ab; --bad: #ff9d92;
+    --z-good: #3fae7c; --z-off: #d9a32b; --z-crit: #d9584b;
   }
 }
 * { box-sizing: border-box; }
@@ -77,21 +79,30 @@ main > * { min-width: 0; }
 .value small { font-size: 1rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 
 /* Messwerte mit empfohlenem Bereich */
-.gauge { position: relative; display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.gauge i { position: absolute; }
-.gauge .zone { inset: 0 auto; border-radius: 5px; background: color-mix(in srgb, var(--good) 55%, var(--surface)); }
-.gauge .pin { top: -4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--good); border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--good); }
-.gauge .pin.out { background: var(--warn); box-shadow: 0 0 0 1.5px var(--warn); }
-.gauge .wish, .wishkey { width: 3px; border-radius: 2px; background: var(--ink); }
-.gauge .wish { top: -8px; height: 26px; margin-left: -1.5px; }
-.wishkey { display: inline-block; height: 14px; margin: 0 6px 0 12px; vertical-align: -2px; }
-.good { color: var(--good); font-weight: 600; }
-.gauges { list-style: none; margin: 0; padding: 0; }
-.gauges li + li { border-top: 1px solid var(--line); }
-.gauges button { width: 100%; border: 0; background: none; text-align: left; padding: 12px 0; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 6px 12px; }
-.gauges .gauge { grid-column: 1 / -1; margin: 3px 0; }
-.gname { font-weight: 600; } .gval { font-size: 1.375rem; font-weight: 700; line-height: 1.2; } .gval small { font-size: .875rem; font-weight: 600; color: var(--muted); }
-.gval, .gstate { text-align: right; } .gval { white-space: nowrap; }
+.good { --z: var(--z-good); } .off { --z: var(--z-off); } .crit { --z: var(--z-crit); }
+span.good, output.good { color: var(--good); font-weight: 600; } span.crit, output.crit { color: var(--bad); font-weight: 600; }
+.gauge { position: relative; display: block; height: 8px; border-radius: 4px; }
+.gauge i { position: absolute; inset: 0 auto; background: var(--z); }
+.gauge i:first-child { border-radius: 4px 0 0 4px; } .gauge i:nth-last-child(2) { border-radius: 0 4px 4px 0; }
+.gauge .pin { inset: -5px auto auto; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--ink); }
+.dials { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 18px 8px; }
+.dials button { width: 100%; min-height: 0; border: 0; padding: 0; background: none; display: grid; grid-template-columns: 1fr; justify-items: center; gap: 0; text-align: center; border-radius: 14px; }
+.dial { position: relative; display: grid; place-items: center; width: 92px; height: 92px; }
+.dial svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
+.dial path { stroke: var(--z); stroke-width: 7; }
+.dial circle { fill: var(--z); stroke: var(--surface); stroke-width: 3; }
+.dial .wish { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+.dial b { font-size: 1.3125rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.dial small { position: absolute; bottom: 8px; font-size: .75rem; color: var(--muted); }
+.gname { font-weight: 650; }
+.wishkey { display: inline-block; width: 3px; height: 14px; border-radius: 2px; background: var(--ink); margin: 0 6px 0 12px; vertical-align: -2px; }
+.swatch.good { background: var(--z); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.measured { border-top: 1px solid var(--line); padding: 10px 0; display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; align-items: start; }
+:lang(en) > body .measured { grid-template-columns: 4em 1fr; }
+.dials.day { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 10px 6px; }
+.log .dials.day button { min-height: 0; border: 0; padding: 0; grid-template-columns: 1fr; gap: 0; text-align: center; }
+.day .dial { width: 68px; height: 68px; } .day .dial b { font-size: 1rem; } .day .dial small { bottom: 4px; font-size: .625rem; } .day .gname { font-size: .8125rem; }
 
 .note { border-radius: 14px; padding: 12px 14px; background: var(--sunk); font-size: .9375rem; }
 .note.warn { background: var(--warn-bg); }
@@ -134,7 +145,7 @@ details[open] summary::after { transform: rotate(90deg); }
   display: grid; grid-template-columns: 3.4em 1fr auto; align-items: center; gap: 8px; padding: 6px 0; }
 .log b { font-variant-numeric: tabular-nums; }
 .log button > .num { white-space: nowrap; }
-:lang(en) > body .log:not(.plain) button { grid-template-columns: 4em 1fr auto; } /* „30 Sept“ */
+:lang(en) > body .log:not(.plain) > li > button { grid-template-columns: 4em 1fr auto; } /* „30 Sept“ */
 .log.plain button { grid-template-columns: 1fr; }
 .log.plain button > span > .small { display: block; }
 .log.plain h3, .card h3 { font-size: .875rem; color: var(--muted); }
@@ -213,8 +224,6 @@ dialog h2 { font-size: 1.25rem; }
   .nav { inset: 0 auto 0 0; width: calc(112px + var(--left)); padding-right: 6px; border: 0; border-right: 1px solid var(--line); grid-template-columns: 1fr; align-content: center; gap: 10px; }
   .nav .add { order: -1; width: 88px; height: 70px; } .nav .add span { display: inline; }
   .hero .btn { width: auto; }
-  .gauges { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
-  .gauges li:nth-child(2) { border-top: 0; }
   dialog { margin: auto; border-radius: 24px; }
   .toast { bottom: calc(28px + env(safe-area-inset-bottom)); }
 }
