@@ -1,3 +1,4 @@
+// Zwei Aufgaben: Mitteilungen verschicken und Messwerte von Geräten annehmen (siehe „Messwerte“ weiter unten).
 // Verschickt die Mitteilungen von AquaCalc zur richtigen Zeit. Die Texte verschlüsseln die Geräte im Voraus
 // (docs/js/webpush.js); der Dienst kennt nur Empfangsadresse, Sendezeiten und Verschlüsseltes.
 // Zugang hat, wer die Kennung des Raums kennt: 64 zufällige Zeichen, die sich nirgends auflisten lassen.
@@ -16,6 +17,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS devices (room TEXT NOT NULL, id TEXT NOT NULL, endpoint TEXT NOT NULL, box TEXT NOT NULL, tag TEXT NOT NULL,
     plan TEXT NOT NULL, next INTEGER, last INTEGER NOT NULL, tested INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL, PRIMARY KEY (room, id))`,
   'CREATE INDEX IF NOT EXISTS due ON devices (next)',
+  // Messwerte von Geräten, je Stunde zusammengefasst. at: letzte Sendung, seen: zuletzt von der App abgeholt
+  'CREATE TABLE IF NOT EXISTS feeds (room TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS readings (room TEXT NOT NULL, param TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, sum REAL NOT NULL,
+    lo REAL NOT NULL, hi REAL NOT NULL, last REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (room, param, hour)) WITHOUT ROWID`,
 ];
 const ready = new WeakMap();
 function prepare(db) {
@@ -90,10 +95,14 @@ export async function deliver(env, now = Date.now()) {
   if (jobs.length) await db.batch(jobs);
 }
 
-/** Geräte, die sich 13 Monate nicht gemeldet haben */
+/** Geräte, die sich 13 Monate nicht gemeldet haben, und alte Messwerte */
 export const tidy = async (env, now = Date.now()) => {
   await prepare(env.DB);
-  await env.DB.prepare('DELETE FROM devices WHERE seen < ?').bind(now - 400 * DAY).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM devices WHERE seen < ?').bind(now - 400 * DAY),
+    env.DB.prepare('DELETE FROM feeds WHERE seen < ?').bind(now - 400 * DAY),
+    env.DB.prepare('DELETE FROM readings WHERE hour < ? OR room NOT IN (SELECT room FROM feeds)').bind(hourOf(now - KEEP * DAY)),
+  ]);
 };
 
 // --- Schnittstelle für die App ---
@@ -102,10 +111,63 @@ const need = (ok, status = 400) => { if (!ok) throw new Refusal(status); };
 const isText = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max;
 const isBody = (s) => isText(s, 5400) && /^[\w-]+$/.test(s);
 
+// --- Messwerte ---
+// Home Assistant oder ein anderes Programm sendet, die App holt ab. Zugang hat auch hier, wer die 64 Zeichen kennt.
+const KEEP = 40; // Tage
+const PAUSE = 20000; // so lange zählt nach einer Sendung keine weitere
+const hourOf = (ms) => Math.floor(ms / 36e5);
+// Was außerhalb liegt, ist kein Messwert eines Aquariums, sondern ein Fehler oder eine andere Einheit
+const BOUNDS = { temp: [5, 45], ph: [4, 11], sal: [2, 60], kh: [1, 30], ca: [100, 1000], mg: [300, 3000] };
+/** Home Assistant sendet Texte wie "25.3", ohne Messwert "unavailable". Fahrenheit wird umgerechnet. */
+function reading(param, raw) {
+  if (!['number', 'string'].includes(typeof raw) || raw === '') return null;
+  let v = Number(raw);
+  if (param === 'temp' && v >= 59 && v <= 113) v = (v - 32) / 1.8;
+  const [lo, hi] = BOUNDS[param];
+  return v >= lo && v <= hi ? v : null;
+}
+async function feed(req, url, room, db, now) {
+  if (req.method === 'PUT') {
+    await db.prepare('INSERT INTO feeds (room, seen) VALUES (?1, ?2) ON CONFLICT (room) DO UPDATE SET seen = ?2').bind(room, now).run();
+    return {};
+  }
+  if (req.method === 'DELETE') {
+    await db.batch(['feeds', 'readings'].map((x) => db.prepare(`DELETE FROM ${x} WHERE room = ?`).bind(room)));
+    return {};
+  }
+  need(['GET', 'POST'].includes(req.method), 405);
+  const known = await db.prepare('SELECT at, seen FROM feeds WHERE room = ?').bind(room).first();
+  need(known, 404); // nur, was die App angelegt hat; nach dem Löschen läuft der Absender ins Leere
+
+  if (req.method === 'POST') {
+    const raw = await req.text();
+    need(raw.length <= 2000, 413);
+    let d;
+    try { d = JSON.parse(raw); } catch { throw new Refusal(400); }
+    need(d && typeof d === 'object');
+    need(known.at <= now - PAUSE, 429);
+    const got = Object.keys(BOUNDS).map((p) => [p, reading(p, d[p])]).filter(([, v]) => v !== null);
+    if (got.length) {
+      await db.batch([db.prepare('UPDATE feeds SET at = ? WHERE room = ?').bind(now, room),
+        ...got.map(([p, v]) => db.prepare(`INSERT INTO readings VALUES (?1, ?2, ?3, 1, ?4, ?4, ?4, ?4, ?5) ON CONFLICT (room, param, hour)
+          DO UPDATE SET n = n + 1, sum = sum + ?4, lo = min(lo, ?4), hi = max(hi, ?4), last = ?4, at = ?5`).bind(room, p, hourOf(now), v, now))]);
+    }
+    return { saved: got.map(([p]) => p) };
+  }
+
+  if (known.seen < now - DAY) await db.prepare('UPDATE feeds SET seen = ? WHERE room = ?').bind(now, room).run();
+  const since = Math.max(Number(url.searchParams.get('since')) || 0, hourOf(now - KEEP * DAY));
+  const { results } = await db.prepare('SELECT param, hour, n, sum, lo, hi, last, at FROM readings WHERE room = ? AND hour >= ? ORDER BY hour').bind(room, since).all();
+  return { at: known.at, hours: results };
+}
+
 async function handle(req, env, now) {
   const db = env.DB;
-  const { pathname } = new URL(req.url);
+  const url = new URL(req.url);
+  const { pathname } = url;
   await prepare(db);
+  const values = pathname.match(/^\/v1\/values\/([0-9a-f]{64})$/)?.[1];
+  if (values) return feed(req, url, values, db, now);
   if (pathname === '/v1/key' && req.method === 'GET') return { key: (await keys(db)).pub };
   const [, room, id, test] = pathname.match(/^\/v1\/([0-9a-f]{64})(?:\/([0-9a-f-]{36})(\/test)?)?$/) ?? [];
   need(room, 404);

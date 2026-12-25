@@ -10,6 +10,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 - **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
 - **Aufgaben:** mit Mitteilungen, auch wenn die App geschlossen ist.
+- **Geräte:** nach Herstellern angelegt (Reef Factory, GHL, Red Sea, Neptune und andere), Messwerte auf Wunsch automatisch über Home Assistant.
 - **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, EcoTech und AquaIllumination) oder von Hand.
 - **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
 - **Mehrere Aquarien**, jedes mit eigenen Daten.
@@ -51,7 +52,8 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/sheet.js` | Abschied vom früheren Abgleich über ein Google Sheet: ein letztes Mal abholen, dann trennen |
 | `docs/js/push.js`, `webpush.js` | Mitteilungen: Anmeldung und Abgleich mit dem Dienst, Zeitplan und Verschlüsselung |
-| `push-service/` | Mitteilungsdienst bei Cloudflare |
+| `docs/js/devices.js`, `feed.js` | Geräte nach Herstellern, Vorlagen für Home Assistant, Messwerte abholen |
+| `push-service/` | Dienst bei Cloudflare: Mitteilungen und Messwerte von Geräten |
 | `docs/js/i18n.js`, `en.js`, `species.en.js` | Sprachen, englische Texte |
 | `docs/js/account.js`, `cloud.js`, `crypt.js` | Profil über Firebase, verschlüsselte Sicherung und Abgleich aller Aquarien |
 | `docs/js/drive.js` | Fotos im eigenen Google Drive |
@@ -95,6 +97,11 @@ Mitteilungen: Jedes Gerät berechnet für bis zu 60 fällige Tage im Voraus, was
 und gibt es an den Dienst in `push-service/`. Der verschickt es zur richtigen Minute und kann es nicht lesen. Geräte desselben
 Profils teilen sich einen Raum, dessen Kennung aus dem Schlüssel des Profils abgeleitet ist, und schreiben auch füreinander.
 Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
+
+Geräte: Browser lassen eine https-Seite nicht auf Geräte im Heimnetz zugreifen, deshalb sendet Home Assistant die Werte an
+`POST /v1/values/<Schlüssel>` in `push-service/`, z. B. `{"temp": 25.3}` (auch `ph`, `sal`, `kh`, `ca`, `mg`). Der Dienst fasst je Stunde
+zusammen und behält 40 Tage. Temperatur, pH und Salinität kommen als Tagesmittel in den Verlauf und überschreiben nie Eigenes.
+KH, Calcium und Magnesium steuern die Dosierung und werden nur auf Tippen eingetragen. Neue Hersteller kommen in `MAKERS` in `devices.js`.
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`.
 

@@ -4,6 +4,7 @@
 import { isIsoDate } from './calc.js';
 import { EXTRA_KEYS, RANGE_KEYS, METERS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
+import { cleanDevice } from './devices.js';
 import { cleanLight } from './lights.js';
 import { t } from './i18n.js';
 
@@ -31,6 +32,8 @@ const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= 
 //   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
 //   i = ICP       {date: Probenahme, value: Zahl der Werte, data:{lab, values}}, Einheiten siehe icp.js
 //   l = Leuchte   {date: eingestellt am, value: Zahl der Kanäle, data:{name, note, channels, level, hand, file}}, siehe lights.js
+//   g = Gerät     {date: eingetragen am, value: 0, data:{maker, name, model, host, note, key, sensors}}, siehe devices.js
+// Messungen mit auto: true sind Tagesmittel eines Geräts; im Logbuch stehen sie nicht.
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const GROUPS = { fish: t`Fische`, coral: t`Korallen`, other: t`Wirbellose und andere` };
 const DOCS = {
@@ -39,16 +42,18 @@ const DOCS = {
   r: (d) => ({ text: text(d.text, 80) }),
   i: (d) => ({ lab: text(d.lab, 60), values: Object.fromEntries(ICP_KEYS.filter((k) => num(d.values?.[k])).map((k) => [k, d.values[k]])) }),
   l: cleanLight,
+  g: cleanDevice,
 };
 
 /** Prüft fremde Daten (Backup, Sync). Liefert null, wenn unbrauchbar. */
 export function cleanEntry(e) {
   if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 80) return null;
-  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['both', 'kh', 'ca', 'mg'], d: ['both', 'kh', 'ca', 'mg'], n: ['doc'], a: ['doc'], r: ['doc'], i: ['doc'], l: ['doc'] }[e.type];
+  const params = { m: ['kh', 'ca', ...EXTRA_KEYS], x: ['both', 'kh', 'ca', 'mg'], d: ['both', 'kh', 'ca', 'mg'], n: ['doc'], a: ['doc'], r: ['doc'], i: ['doc'], l: ['doc'], g: ['doc'] }[e.type];
   if (!params?.includes(e.param) || !isIsoDate(e.date) || !num(e.value)) return null;
   const out = { id: e.id, type: e.type, param: e.param, date: e.date, value: e.value,
     updatedAt: num(e.updatedAt) ? e.updatedAt : 1 };
   if (DOCS[e.type]) out.data = DOCS[e.type](e.data && typeof e.data === 'object' ? e.data : {});
+  if (e.type === 'm' && e.auto === true) out.auto = true;
   if (e.deleted === true) out.deleted = true;
   return out;
 }
