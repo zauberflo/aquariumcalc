@@ -20,6 +20,7 @@ import { createAccountUi, privacyPage } from './account-ui.js';
 import * as D from './dosing.js';
 import * as G from './devices.js';
 import * as Feed from './feed.js';
+import * as Direct from './direct.js';
 import { pushUrl } from './firebase-config.js';
 
 const { PARAMS, DOSED } = C;
@@ -1584,10 +1585,11 @@ function agoMs(at) {
 }
 const STALE = 36e5; // älter ist kein aktueller Wert mehr
 const withUnit = (p, v) => `${p === 'temp' || p === 'sal' ? '' : `${shortName(p)} `}${val(p, v)}${R.info(p).unit ? ` ${R.info(p).unit}` : ''}`;
+const gadgetFeed = (e) => (e.data.key ? Feed.stateOf(e.data.key) : Direct.wayOf(e.data) && Direct.stateOf(e.id, e.data));
 /** Eine Zeile zum Stand eines Geräts, leer ohne Verbindung */
-function gadgetState(d) {
-  if (!d.key) return '';
-  const s = Feed.stateOf(d.key);
+function gadgetState(e) {
+  const s = gadgetFeed(e);
+  if (!s && !e.data.key) return '';
   if (!s) return `<span class="muted small">${t`Werte werden geholt …`}</span>`;
   const now = G.latest(s.hours, Date.now());
   const have = G.FEED.filter((p) => now[p]);
@@ -1597,29 +1599,38 @@ function gadgetState(d) {
     <span class="${Date.now() - at > STALE ? 'off' : 'muted'}">${agoMs(at)}</span></span>`;
 }
 function gadgetCard(list) {
-  const row = (e) => `<li><button data-act="gadget" data-id="${esc(e.id)}"><span>${esc(e.data.name)}${e.data.model && e.data.model !== e.data.name ? `<span class="muted small">${esc(e.data.model)}</span>` : ''}${gadgetState(e.data)}</span></button></li>`;
+  const row = (e) => `<li><button data-act="gadget" data-id="${esc(e.id)}"><span>${esc(e.data.name)}${e.data.model && e.data.model !== e.data.name ? `<span class="muted small">${esc(e.data.model)}</span>` : ''}${gadgetState(e)}</span></button></li>`;
   const all = G.byMaker(list);
   return `<section class="card stack"><h2>${t`Geräte`}</h2>
     ${all.map(([id, own]) => `<div><h3>${G.MAKERS[id].name}</h3><ul class="log plain">${own.map(row).join('')}</ul></div>`).join('')
-    || `<p class="muted">${t`Lege Temperatursteuerung, Controller oder Leuchten an. Messwerte kommen auf Wunsch automatisch über Home Assistant.`}</p>`}
+    || `<p class="muted">${t`Lege Temperatursteuerung, Controller oder Leuchten an. Einige liest AquaCalc direkt im WLAN aus, die anderen über Home Assistant.`}</p>`}
     <div class="btns"><button class="btn soft" data-act="gadgetnew">${t`Gerät anlegen`}</button></div></section>`;
 }
 const openMakers = () => openSheet(t`Hersteller wählen`, `<ul class="log plain">${Object.entries(G.MAKERS).map(([id, m]) => `<li><button type="button" data-act="gadgetnew" data-maker="${id}"><span>${m.name}<span class="muted small">${m.models.slice(0, 4).join(', ')}</span></span></button></li>`).join('')}</ul>`);
 function openGadgetForm(maker, e) {
   const m = G.MAKERS[maker];
   const d = e?.data ?? {};
+  const probes = Direct.probesOf(maker);
   openSheet(e ? t`Gerät ändern` : m.name, `${field(t`Gerät`, 'model', d.model ?? '', t`auswählen oder eintippen`, 'text').replace('<input', '<input list="models"')}
     <datalist id="models">${m.models.map((x) => `<option value="${x}"></option>`).join('')}</datalist>
     ${field(t`Eigener Name`, 'name', d.name && d.name !== d.model ? d.name : '', t`freiwillig`, 'text')}
     ${field(t`IP-Adresse`, 'host', d.host ?? '', t`freiwillig, z. B. 192.168.1.20`, 'text')}
+    ${probes.map((p) => field(t`Messfühler-Nummer: ${nameOf(p)}`, `n:${p}`, d.probes?.[p] ?? '', t`1 bis 32, nur für die direkte Abfrage im WLAN`, 'text')).join('')}
     <label class="field"><span>${t`Notiz`}</span><textarea name="note" rows="2" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
     const [model, name, host, note] = ['model', 'name', 'host', 'note'].map((k) => f.elements[k].value.trim());
     if (!model && !name) return t`Bitte das Gerät oder einen Namen eintragen.`;
     if (host && !G.cleanHost(host)) return t`Die IP-Adresse ist ungültig. Beispiel: 192.168.1.20`;
+    const picked = {};
+    for (const p of probes) {
+      const raw = f.elements[`n:${p}`].value.trim();
+      if (!raw) continue;
+      if (!G.isProbe(Number(raw))) return t`${nameOf(p)}: Bitte eine Nummer von 1 bis 32 eintragen.`;
+      picked[p] = Number(raw);
+    }
     const id = e?.id ?? `g:${crypto.randomUUID()}`;
     // Schlüssel und Messfühler frisch lesen: Sie können sich inzwischen über das Profil geändert haben
     const { key, sensors } = gadget(id)?.data ?? {};
-    if (!change([{ id, type: 'g', param: 'doc', date: e?.date ?? C.today(), value: 0, data: { maker, model, name: name || model, host, note, key, sensors } }], [], t`Gerät gespeichert`)) return FAIL;
+    if (!change([{ id, type: 'g', param: 'doc', date: e?.date ?? C.today(), value: 0, data: { maker, model, name: name || model, host, note, key, sensors, probes: picked } }], [], t`Gerät gespeichert`)) return FAIL;
     openGadget(id);
     return '';
   });
@@ -1635,22 +1646,65 @@ function openGadget(id) {
   if (!e) return;
   const d = e.data;
   const m = G.MAKERS[d.maker];
-  const s = d.key && Feed.stateOf(d.key);
+  const s = gadgetFeed(e);
+  const way = Direct.wayOf(d);
   const now = s ? G.latest(s.hours, Date.now()) : {};
   const have = G.FEED.filter((p) => now[p]);
   const rows = have.map((p) => `<tr><td>${nameOf(p)}${Number.isFinite(now[p].lo) ? `<br><span class="muted small">${t`24 Stunden: ${val(p, now[p].lo)} bis ${val(p, now[p].hi)}`}</span>` : ''}</td>
     <td><b class="${LEVELS[R.level(p, now[p].value, store.settings)]}">${val(p, now[p].value)} ${R.info(p).unit}</b><br><span class="small ${Date.now() - now[p].at > STALE ? 'off' : 'muted'}">${agoMs(now[p].at)}</span></td></tr>`).join('');
-  const book = have.filter((p) => !G.AUTO.includes(p) && Date.now() - now[p].at < 864e5);
+  const book = have.filter((p) => (way || !G.AUTO.includes(p)) && Date.now() - now[p].at < 864e5);
   openSheet(esc(d.name), `<p class="muted">${[m.name, d.model !== d.name && esc(d.model)].filter(Boolean).join(' · ')}</p>
     ${d.note ? `<p>${esc(d.note)}</p>` : ''}
-    ${rows ? `<table class="calc">${rows}</table>` : d.key ? `<p class="note">${gadgetState(d)}</p>` : ''}
+    ${rows ? `<table class="calc">${rows}</table>` : d.key ? `<p class="note">${gadgetState(e)}</p>` : ''}
     ${book.map((p) => `<button type="button" class="btn soft" data-act="gadgetbook" data-param="${p}" data-value="${now[p].value}">${t`${withUnit(p, now[p].value)} als Messung von heute eintragen`}</button>`).join('')}
-    ${have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
+    ${way ? gadgetDirect(id, d, way) : ''}
+    ${!way && have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
     ${G.isLight(d) ? gadgetLight(d) : ''}
     ${d.host ? `${outLink(`http://${d.host}`, t`Seite des Geräts öffnen`)}<p class="muted small">${t`Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.`}</p>` : ''}
-    ${Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte automatisch holen`}</button>` : ''}
+    ${Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte über Home Assistant holen`}</button>` : ''}
     <button type="button" class="btn soft" data-act="gadgetedit" data-id="${esc(id)}">${t`Gerät ändern`}</button>
     <button type="button" class="btn danger" data-act="gadgetdelete" data-id="${esc(id)}">${t`Gerät löschen`}</button>`);
+}
+/** Direkte Abfrage im WLAN: Knopf oder der Hinweis, was dafür noch fehlt */
+function gadgetDirect(id, d, way) {
+  if (!Direct.isLan(d.host)) return `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Gerät direkt auslesen.`}</p>`;
+  if (way.probes && !Object.keys(d.probes ?? {}).length) return `<p class="note small">${t`Trag unter „Gerät ändern“ ein, welcher Messfühler Temperatur und pH misst, dann kann AquaCalc das Gerät direkt auslesen.`}</p>`;
+  return `<button type="button" class="btn" data-act="gadgetread" data-id="${esc(id)}">${t`Jetzt im WLAN auslesen`}</button>
+    <p class="muted small">${t`Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis. Danach liest AquaCalc das Gerät bei jedem Öffnen aus. Am iPhone nimmst du den Weg über Home Assistant.`}
+    ${way.untested ? t`Diese Abfrage ist nach der Beschreibung des Herstellers gebaut und noch an keinem echten Gerät geprüft.` : ''}</p>`;
+}
+async function readGadget(id, btn) {
+  const e = gadget(id);
+  const form = btn.closest('form');
+  const out = $('.error', form);
+  if (!e) return;
+  if (demo) { out.textContent = t`In der Demo lässt sich nichts verbinden.`; return; }
+  btn.disabled = true;
+  out.textContent = '';
+  btn.textContent = t`Wird ausgelesen …`;
+  try {
+    await Direct.read(id, e.data);
+    if (view === 'tank') render();
+    if (form.isConnected && sheet.open) openGadget(id);
+  } catch (err) {
+    if (!err.shown) console.warn(err);
+    out.textContent = err.shown ? err.message : t`Das Auslesen ist fehlgeschlagen.`;
+    btn.textContent = t`Jetzt im WLAN auslesen`;
+    btn.disabled = false;
+  }
+}
+/** Geräte im WLAN beim Öffnen auslesen, aber nur, wenn die Erlaubnis schon da ist. Unterwegs bleibt es still. */
+let reading = false;
+async function readGadgets() {
+  if (demo || reading || document.visibilityState !== 'visible') return;
+  const ready = store.entries.filter((e) => e.type === 'g' && Direct.wayOf(e.data) && Direct.isLan(e.data.host));
+  if (!ready.length) return;
+  reading = true;
+  try {
+    if (await Direct.permission() !== 'granted') return;
+    await Promise.all(ready.map((e) => Direct.read(e.id, e.data).catch(() => {})));
+  } finally { reading = false; }
+  if (view === 'tank' && !sheet.open) render();
 }
 const SENSOR_HINT = { sal: t`in PSU oder ppt`, kh: t`in dKH`, ca: t`in mg/l`, mg: t`in mg/l` };
 function openGadgetLink(id) {
@@ -1660,7 +1714,7 @@ function openGadgetLink(id) {
   const m = G.MAKERS[d.maker];
   const box = (p) => field(nameOf(p), `s:${p}`, d.sensors[p] ?? '', SENSOR_HINT[p] ?? '', 'text').replace(' maxlength="60"', ' maxlength="120" autocapitalize="none" spellcheck="false" placeholder="sensor.…"');
   const more = G.FEED.filter((p) => !m.gives.includes(p));
-  openSheet(t`Messwerte automatisch holen`, `<p>${t`AquaCalc darf Geräte in deinem WLAN nicht selbst abfragen, das verhindert der Browser. Home Assistant kann es und schickt die Werte alle 15 Minuten hierher. Du brauchst also ein laufendes Home Assistant.`}</p>
+  openSheet(t`Messwerte über Home Assistant holen`, `<p>${t`Home Assistant liest das Gerät rund um die Uhr aus und schickt die Werte alle 15 Minuten hierher. Du siehst sie dann auch am iPhone und unterwegs. Dafür brauchst du ein laufendes Home Assistant.`}</p>
     ${m.url ? `<h3>${t`1. Gerät in Home Assistant einbinden`}</h3>
     <p>${m.official ? t`Die Erweiterung für ${m.name} gehört zu Home Assistant.` : t`Für ${m.name} gibt es eine Erweiterung von Freiwilligen, nicht vom Hersteller. Prüfe selbst, ob du ihr vertraust.`}${m.via ? ` ${t`Sie verbindet sich ${G.VIA[m.via]}.`}` : ''}</p>` : ''}
     ${m.note ? `<p class="note small">${m.note}</p>` : ''}
@@ -1910,6 +1964,7 @@ const actions = {
   gadgetnew: (d) => (d.maker ? openGadgetForm(d.maker) : openMakers()),
   gadgetedit: (d) => { const e = gadget(d.id); if (e) openGadgetForm(e.data.maker, e); },
   gadgetdelete: (d) => askDeleteGadget(d.id),
+  gadgetread: (d, btn) => readGadget(d.id, btn),
   gadgetlink: (d) => openGadgetLink(d.id),
   gadgetoff: (d) => {
     const e = gadget(d.id);
@@ -2101,9 +2156,9 @@ function watch(s) {
 }
 tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!sheet.open) render(); leaveSheets(); account.refresh(); pullFeeds(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
+  if (document.visibilityState === 'visible') { if (!sheet.open) render(); leaveSheets(); account.refresh(); pullFeeds(); readGadgets(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
 });
-addEventListener('online', () => { leaveSheets(); account.refresh(); pullFeeds(); if (!account.signedIn) Push.soon(); });
+addEventListener('online', () => { leaveSheets(); account.refresh(); pullFeeds(); readGadgets(); if (!account.signedIn) Push.soon(); });
 // iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
 // dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
 const probe = document.createElement('div');
@@ -2146,5 +2201,6 @@ if (!demo) {
   Push.soon(100);
   leaveSheets();
   pullFeeds();
-  setInterval(pullFeeds, 5 * 6e4);
+  readGadgets();
+  setInterval(() => { pullFeeds(); readGadgets(); }, 5 * 6e4);
 }

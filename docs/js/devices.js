@@ -1,7 +1,8 @@
-// Geräte am Becken, gegliedert nach Herstellern. Browser dürfen Geräte im Heimnetz nicht direkt abfragen, deshalb
-// kommen Messwerte über Home Assistant und den Dienst in push-service/. Hier steht, für welche Geräte es dort eine
+// Geräte am Becken, gegliedert nach Herstellern. Einige fragt direct.js im WLAN selbst ab. Für alle
+// anderen kommen Messwerte über Home Assistant und den Dienst in push-service/. Hier steht, für welche Geräte es dort eine
 // Erweiterung gibt (Stand Dezember 2026, jeweils auf der verlinkten Seite nachgelesen), dazu reine Funktionen.
 import { isIsoDate } from './calc.js';
+import { probesOf } from './direct.js';
 import { EXTRA } from './reef.js';
 import { t } from './i18n.js';
 
@@ -48,12 +49,18 @@ export const cleanHost = (s) => {
   return host.length <= 80 && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(host) ? host : '';
 };
 
+/** Nummern der Messfühler am Controller für die direkte Abfrage, ab 1 */
+export const isProbe = (n) => Number.isInteger(n) && n >= 1 && n <= 32;
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-export const cleanDevice = (d) => ({
-  maker: Object.hasOwn(MAKERS, d.maker ?? '') ? d.maker : 'other', name: text(d.name, 60), model: text(d.model, 60), host: cleanHost(d.host), note: text(d.note, 500),
-  key: isKey(d.key) ? d.key : '', // Kennung beim Dienst, leer = sendet nichts
-  sensors: Object.fromEntries(FEED.filter((p) => isSensor(d.sensors?.[p])).map((p) => [p, d.sensors[p]])),
-});
+export const cleanDevice = (d) => {
+  const probes = Object.entries(d.probes ?? {}).filter(([p, n]) => probesOf(d.maker).includes(p) && isProbe(n));
+  return {
+    maker: Object.hasOwn(MAKERS, d.maker ?? '') ? d.maker : 'other', name: text(d.name, 60), model: text(d.model, 60), host: cleanHost(d.host), note: text(d.note, 500),
+    key: isKey(d.key) ? d.key : '', // Kennung beim Dienst, leer = sendet nichts
+    sensors: Object.fromEntries(FEED.filter((p) => isSensor(d.sensors?.[p])).map((p) => [p, d.sensors[p]])),
+    ...(probes.length && { probes: Object.fromEntries(probes) }),
+  };
+};
 
 /** Geräte je Hersteller, in der Reihenfolge von MAKERS */
 export const byMaker = (entries) => Object.keys(MAKERS)
