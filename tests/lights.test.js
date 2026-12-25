@@ -66,8 +66,32 @@ test('Eintrag: fremde Daten werden geprüft, die Datei bleibt erhalten', () => {
   assert.deepEqual(e({}).data.channels, []);
 });
 
+const l = (id, date, ...names) => ({ id, type: 'l', date, updatedAt: 1, data: { name: names[0], also: names.slice(1) } });
+
 test('Leuchten: je Name die neueste Einstellung zuerst', () => {
-  const l = (name, date) => ({ type: 'l', date, updatedAt: 1, data: { name } });
-  const all = L.lamps([l('Rechts', '2026-01-01'), l('Links', '2026-01-01'), l('links', '2026-03-01'), { type: 'm' }]);
-  assert.deepEqual(all.map((x) => x.map((e) => e.date)), [['2026-03-01', '2026-01-01'], ['2026-01-01']]);
+  const list = [l('a', '2026-01-01', 'Rechts'), l('b', '2026-01-01', 'Links'), l('c', '2026-03-01', 'links'), { type: 'm' }];
+  assert.deepEqual(L.lamps(list).map((x) => [x.entry.id, x.names]), [['c', ['links']], ['a', ['Rechts']]]);
+  assert.deepEqual(L.history(list, 'LINKS').map((x) => x.id), ['c', 'b']);
+});
+
+test('Gruppe: eine Einstellung gilt für mehrere Leuchten, bis eine davon eine neuere bekommt', () => {
+  const group = l('a', '2026-01-01', 'Links', 'Rechts');
+  assert.deepEqual(L.lamps([group]).map((x) => x.names), [['Links', 'Rechts']]);
+  const list = [group, l('b', '2026-02-01', 'Rechts')];
+  assert.deepEqual(L.lamps(list).map((x) => [x.entry.id, x.names]), [['a', ['Links']], ['b', ['Rechts']]]);
+  assert.deepEqual(L.history(list, 'Rechts').map((x) => x.id), ['b', 'a']);
+});
+
+test('Gruppe: doppelte und leere Namen fallen weg, Einträge ohne Gruppe bleiben wie sie sind', () => {
+  assert.deepEqual(L.cleanLight({ name: 'Links', also: ['links', ' Rechts ', '', 5] }).also, ['Rechts']);
+  assert.ok(!('also' in L.cleanLight({ name: 'Links' })));
+  assert.equal(L.cleanLight({ name: 'Links', also: 'Rechts' }).name, 'Links');
+});
+
+test('Gruppe: am selben Tag gilt je Leuchte nur eine Einstellung', () => {
+  const list = [l('a', '2026-01-01', 'Links', 'Mitte'), l('b', '2026-01-01', 'Rechts'), l('c', '2026-01-02', 'Links')];
+  const { list: rest, gone } = L.release(list, ['links', 'Rechts'], '2026-01-01');
+  assert.deepEqual(rest.map((x) => [x.id, x.data.name, x.data.also]), [['a', 'Mitte', []]]);
+  assert.deepEqual(gone, ['b']);
+  assert.deepEqual(L.release(list, ['Rechts'], '2026-01-01', 'b'), { list: [], gone: [] });
 });

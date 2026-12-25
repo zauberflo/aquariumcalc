@@ -11,7 +11,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
 - **Aufgaben:** mit Mitteilungen, auch wenn die App geschlossen ist.
 - **Geräte:** nach Herstellern angelegt (Reef Factory, GHL, Red Sea, Neptune und andere), Messwerte auf Wunsch automatisch über Home Assistant.
-- **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, EcoTech und AquaIllumination) oder von Hand.
+- **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, EcoTech und AquaIllumination) oder von Hand. Mehrere Leuchten mit derselben Einstellung stehen gemeinsam.
 - **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
 - **Mehrere Aquarien**, jedes mit eigenen Daten.
 - **Hilfe:** Schritt für Schritt, mit Hinweis auf den nächsten Schritt.
