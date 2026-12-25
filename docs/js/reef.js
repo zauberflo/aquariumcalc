@@ -44,11 +44,23 @@ export const EXTRA_GROUPS = [
 export const EXTRA_KEYS = Object.keys(EXTRA);
 export const info = (p) => PARAMS[p] ?? EXTRA[p];
 
-export const rangeOf = (p, s) => s.ranges?.[p] ?? EXTRA[p].range;
+// Üblicher Bereich für KH und Calcium. Nur zur Anzeige, die Dosierung rechnet mit dem Wunschwert.
+export const MAIN_RANGES = { kh: [6.5, 9], ca: [400, 440] };
+export const RANGE_KEYS = ['kh', 'ca', ...EXTRA_KEYS];
+export const rangeOf = (p, s) => s.ranges?.[p] ?? MAIN_RANGES[p] ?? EXTRA[p].range;
 /** -1 = zu niedrig, 0 = im Bereich, 1 = zu hoch */
 export function rating(p, value, s) {
   const [lo, hi] = rangeOf(p, s);
   return value < lo ? -1 : value > hi ? 1 : 0;
+}
+
+/** Skala mit dem empfohlenen Bereich in der Mitte; Rückgabe in Prozent der Breite. */
+export function gauge(p, value, s) {
+  const [lo, hi] = rangeOf(p, s);
+  const from = Math.max(0, lo - (hi - lo));
+  const to = hi + (hi - lo);
+  const pos = (v) => Math.min(100, Math.max(0, ((v - from) / (to - from)) * 100));
+  return { from: pos(lo), to: pos(hi), at: pos(value) };
 }
 
 // --- Salinität --------------------------------------------------------

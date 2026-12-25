@@ -2,7 +2,7 @@
 // Zusammenführen (Sync, Import) gewinnt die neuere Fassung. Gelöschtes bleibt als
 // Markierung (deleted) erhalten, damit es beim Sync nicht zurückkommt.
 import { isIsoDate } from './calc.js';
-import { EXTRA_KEYS, METERS, REF_KEYS } from './reef.js';
+import { EXTRA_KEYS, RANGE_KEYS, METERS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
 import { t } from './i18n.js';
 
@@ -65,7 +65,7 @@ export function cleanSettings(s) {
   for (const k of ['saltPer', 'mgFactor', 'saltKh', 'saltCa', 'saltMg']) if (num(s[k], 0.01)) out[k] = s[k];
   if (Array.isArray(s.active)) out.active = EXTRA_KEYS.filter((k) => s.active.includes(k));
   out.ranges = {};
-  for (const k of EXTRA_KEYS) {
+  for (const k of RANGE_KEYS) {
     const r = s.ranges?.[k];
     if (Array.isArray(r) && num(r[0]) && num(r[1]) && r[0] < r[1]) out.ranges[k] = [r[0], r[1]];
   }

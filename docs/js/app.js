@@ -110,16 +110,16 @@ const views = {
     if (!list.length) return welcome();
     const due = R.tasks(list, day).filter((e) => e.left <= 0);
     const mg = s.mgFactor > 0 && s.system !== 'none' && (s.system === 'separate' || C.doseOn(list, 'mg', day) !== null);
-    const extras = extraCard(list, mg ? { ...s, active: s.active.filter((p) => p !== 'mg') } : s);
-    if (!list.some((e) => PARAMS[e.param] || e.param === 'both')) return `${taskCard(due)}${welcome()}${extras}`;
+    const values = valuesCard(list, s);
+    if (!list.some((e) => PARAMS[e.param] || e.param === 'both')) return `${taskCard(due)}${welcome()}${values}`;
     const rec = C.recommend(list, s, day);
     const warnings = C.setupWarnings(s);
     return `
       ${warnings.length ? `<div class="note warn wide"><b>${t`Setup prüfen.`}</b> ${warnings.map(esc).join(' ')}</div>` : ''}
       ${taskCard(due)}
       ${mainHero(list, s, day, rec)}
+      ${values}
       ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramCard(p, list, s, day)).join('')}
-      ${extras}
       ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
       ${s.system === 'duo' ? balanceCard(C.balance(list, day, s.since)) : s.system === 'separate' ? amountsCard(C.amounts(list, solutions(s), day, s.since)) : ''}`;
   },
@@ -209,9 +209,9 @@ const views = {
         <h2>${t`Weitere Werte`}</h2>
         <p class="muted small">${t`Was du auswählst, erscheint beim Eintragen und unter „Heute“.`}</p>
         ${R.EXTRA_GROUPS.map(([name, keys]) => `<div class="stack"><h3>${name}</h3><div class="chips">${keys.map((p) => `<label><input type="checkbox" name="active" value="${p}"${s.active.includes(p) ? ' checked' : ''}><span>${R.EXTRA[p].name}</span></label>`).join('')}</div></div>`).join('')}
-        <details data-key="ranges"><summary>${t`Bereiche anpassen`}</summary><div class="stack">${s.active.map((p) => {
+        <details data-key="ranges"><summary>${t`Bereiche anpassen`}</summary><div class="stack">${['kh', 'ca', ...s.active].map((p) => {
     const [lo, hi] = R.rangeOf(p, s);
-    return `<div class="pair">${field(t`${R.EXTRA[p].name} von`, `lo:${p}`, input(lo), R.EXTRA[p].unit)}${field(t`bis`, `hi:${p}`, input(hi), R.EXTRA[p].unit)}</div>`;
+    return `<div class="pair">${field(t`${nameOf(p)} von`, `lo:${p}`, input(lo), R.info(p).unit)}${field(t`bis`, `hi:${p}`, input(hi), R.info(p).unit)}</div>`;
   }).join('')}</div></details>
         <p class="error" role="alert"></p>
       </form>
@@ -243,7 +243,7 @@ function valueCharts(list) {
         <span class="muted small"><i class="swatch"></i>${t`Bereich ${val(p, lo)} bis ${val(p, hi)}`}</span></div><div class="chart" data-chart="${p}"></div></section>`; };
   return `
       ${['kh', 'ca'].map((p) => `<section class="card ${p}"><div class="row"><h2><i class="key"></i>${PARAMS[p].name} in ${PARAMS[p].unit}</h2>
-        <span class="muted small"><i class="dash"></i>${t`Wunsch ${val(p, p === 'kh' ? store.settings.khTarget : store.settings.caTarget)}`}</span></div>
+        <span class="muted small"><i class="swatch"></i>${rangeText(p, store.settings)} <i class="dash"></i>${t`Wunsch ${val(p, p === 'kh' ? store.settings.khTarget : store.settings.caTarget)}`}</span></div>
         <div class="chart" data-chart="${p}"><p class="muted">${t`Keine Messungen in diesem Zeitraum.`}</p></div></section>`).join('')}
       ${R.EXTRA_GROUPS.map(([name, keys]) => {
     const have = keys.filter((p) => list.some((e) => e.type === 'm' && e.param === p));
@@ -253,15 +253,27 @@ function valueCharts(list) {
 
 const unitName = (p) => `${R.EXTRA[p].name}${R.EXTRA[p].unit ? ` in ${R.EXTRA[p].unit}` : ''}`;
 
-function extraCard(list, s) {
-  const rows = s.active.map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
+const TARGETS = { kh: 'khTarget', ca: 'caTarget', mg: 'mgTarget' };
+const nameOf = (p) => PARAM_NAMES[p] ?? R.EXTRA[p].name;
+const rangeText = (p, s) => R.rangeOf(p, s).map((n) => val(p, n)).join('\u2060–\u2060'); // ohne Umbruch am Strich
+const rateText = (p, v, s) => { const [lo, hi] = R.rangeOf(p, s); const r = R.rating(p, v, s); return r < 0 ? t`unter ${val(p, lo)}` : r > 0 ? t`über ${val(p, hi)}` : t`im Bereich`; };
+/** Skala mit grün markiertem Bereich. Ohne Wert bleibt der Zeiger weg, target setzt einen Strich beim Wunschwert. */
+function gauge(p, value, s, target) {
+  const g = R.gauge(p, value ?? 0, s);
+  return `<span class="gauge" aria-hidden="true"><i class="zone" style="left:${g.from}%;width:${g.to - g.from}%"></i>${target > 0 ? `<i class="wish" style="left:${R.gauge(p, target, s).at}%"></i>` : ''}<i class="pin${value !== undefined && R.rating(p, value, s) ? ' out' : ''}" style="left:${g.at}%"${value === undefined ? ' hidden' : ''}></i></span>`;
+}
+/** Alle gemessenen Werte untereinander, jeder mit seinem empfohlenen Bereich. */
+function valuesCard(list, s) {
+  const rows = ['kh', 'ca', ...R.EXTRA_KEYS.filter((p) => s.active.includes(p))].map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
   if (!rows.length) return '';
-  return `<section class="card stack wide"><h2>${t`Weitere Werte`}</h2><ul class="tiles">${rows.map(([p, m]) => {
-    const r = R.rating(p, m.value, s);
-    const [lo, hi] = R.rangeOf(p, s);
-    return `<li><span class="small">${R.EXTRA[p].name}</span><span class="tile">${val(p, m.value)} <small>${R.EXTRA[p].unit}</small></span>
-      <span class="small ${r ? 'off' : 'ok'}">${r < 0 ? t`unter ${val(p, lo)}` : r > 0 ? t`über ${val(p, hi)}` : t`im Bereich`}</span><span class="muted small">${ago(m.date)}</span></li>`;
-  }).join('')}</ul></section>`;
+  const off = rows.filter(([p, m]) => R.rating(p, m.value, s)).length;
+  const wish = (p) => (p === 'mg' && !(s.mgFactor > 0) ? 0 : s[TARGETS[p]]);
+  return `<section class="card stack wide"><div class="row"><h2>${t`Messwerte`}</h2><span class="small ${off ? 'off' : 'ok'}">${off ? t`${off} von ${rows.length} außerhalb` : t`alle im Bereich`}</span></div>
+    <ul class="gauges">${rows.map(([p, m]) => `<li><button type="button" data-act="trend" data-param="${p}">
+      <span class="gname">${nameOf(p)}</span><span class="gval">${val(p, m.value)} <small>${R.info(p).unit}</small></span>
+      ${gauge(p, m.value, s, wish(p))}
+      <span class="small muted">${t`Empfohlen ${rangeText(p, s)}`}</span><span class="small gstate"><span class="${R.rating(p, m.value, s) ? 'off' : 'good'}">${rateText(p, m.value, s)}</span><span class="muted">, ${ago(m.date)}</span></span></button></li>`).join('')}</ul>
+    <p class="muted small"><i class="swatch"></i>${t`empfohlener Bereich`} <i class="wishkey"></i>${t`dein Wunschwert`}</p></section>`;
 }
 
 function taskRow(e) {
@@ -577,14 +589,13 @@ function hero(r) {
 
 function paramCard(p, list, s, day) {
   const b = C.boost(list, p, s, day);
-  const { name, unit, range: [lo, hi] } = DOSED[p];
+  const { name, unit } = DOSED[p];
   const single = s.system === 'single' && p !== 'mg';
   if (!b) {
     return `<section class="card stack ${p}"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2>
       <p class="muted">${t`Noch nicht gemessen.`}</p><div><button class="btn soft" data-act="add">${t`Messung eintragen`}</button></div></section>`;
   }
   const c = C.consumption(list, p, s);
-  const pct = (v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100));
   let action;
   if (b.missing <= 1e-9 || (b.ml === 0 && !b.dayLimitReached)) action = `<p class="ok">${t`Wunschwert erreicht`}</p>`;
   else if (b.dayLimitReached) {
@@ -599,11 +610,7 @@ function paramCard(p, list, s, day) {
   }
   return `<section class="card stack ${p}">
     <div class="row"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2><span class="muted small">${ago(b.last.date)}</span></div>
-    <p class="value">${val(p, b.last.value)} <small>${unit}</small></p>
-    <div class="syringe" role="img" aria-label="${val(p, b.last.value)} ${unit}${t`, Wunschwert ${val(p, b.target)} ${unit}`}">
-      <div class="barrel"><div class="fill" style="width:${pct(b.last.value)}%"></div></div><div class="marks"></div>
-      <div class="goal" style="left:${pct(b.target)}%"></div>
-      <div class="ends"><span>${lo}</span><span style="left:${Math.min(80, Math.max(20, pct(b.target)))}%">${t`Wunsch ${val(p, b.target)}`}</span><span>${hi}</span></div></div>
+    <p class="row"><span>${t`Gemessen`} <b>${val(p, b.last.value)} ${unit}</b></span><span>${t`Wunsch ${val(p, b.target)}`}</span></p>
     ${b.pending > 0 ? `<p class="small muted">${t`Seither ${fmt(b.pending)} ml gegeben, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>` : ''}
     ${action}
     ${c ? consumptionBlock(p, c, s) : `<p class="small muted">${s.system !== 'none' && C.doseOn(list, p, day) === null ? t`Für den Verbrauch fehlt die Pumpendosis. Trage 0 ein, wenn du nichts dosierst.` : `${t`Der Verbrauch erscheint nach der zweiten Messung.`}${changedNote(list)}`}</p>`}
@@ -771,7 +778,7 @@ function drawCharts() {
     const points = C.measurements(store.entries, p).filter((e) => e.date >= from);
     if (!points.length) continue;
     lineChart($(`[data-chart=${p}]`), {
-      points, target: p === 'kh' ? store.settings.khTarget : store.settings.caTarget, minSpan: p === 'kh' ? 1 : 30,
+      points, band: R.rangeOf(p, store.settings), target: p === 'kh' ? store.settings.khTarget : store.settings.caTarget, minSpan: p === 'kh' ? 1 : 30,
       color: `var(--${p})`, label: `${PARAMS[p].name} in ${PARAMS[p].unit}`, fmt: (n) => val(p, n), fmtDate: dateShort,
     });
   }
@@ -866,19 +873,21 @@ function implausible(f, p, v) {
 const refHint = () => (R.REF_KEYS.some((p) => R.refFactor(p, store.settings) !== 1)
   ? `<p class="note small">${t`Bitte den abgelesenen Wert eintragen. Die Korrektur mit der Referenzlösung rechnet die App ein.`}</p>` : '');
 
-const unitFor = (p) => R.meterFor(p, store.settings)?.unit ?? R.info(p).unit;
-/** Gerät wählen, das in einer anderen Einheit anzeigt; darunter steht das umgerechnete Ergebnis. */
-function meterPick(p) {
-  const list = R.METERS[p];
-  if (!list) return `<output class="calcline small" data-out="${p}"></output>`;
-  return `<select class="meter" data-meter="${p}" aria-label="${t`Messgerät für ${R.info(p).name}`}">${options([['', t`Abgelesen in ${R.info(p).unit}`],
-    ...list.map((m) => [m.id, `${m.name} (${m.unit})`])], R.meterFor(p, store.settings)?.id ?? '')}</select><output class="calcline small" data-out="${p}"></output>`;
-}
-function valueRow(p) {
+/** Eingabefeld als Kachel: Einheit oder Gerät, empfohlener Bereich und letzter Wert auf einen Blick. */
+function valueTile(p) {
+  const s = store.settings;
   const last = C.measurements(store.entries, p).at(-1);
-  return `<div class="vrow"><label for="v-${p}">${R.EXTRA[p].name}<span class="muted small">${last ? t`zuletzt ${val(p, last.value)}, ${ago(last.date)}` : t`noch nie gemessen`}</span></label>
-    <span class="vin"><input id="v-${p}" name="${p}" inputmode="decimal" autocomplete="off"><span class="muted small">${unitFor(p).split(' ')[0].replace('z.', '')}</span></span>${meterPick(p)}</div>`;
+  const list = R.METERS[p];
+  const unit = list ? `<select class="meter${R.meterFor(p, s) ? ' set' : ''}" data-meter="${p}" aria-label="${t`Messgerät für ${nameOf(p)}`}">${options([['', R.info(p).unit],
+    ...list.map((m) => [m.id, `${m.name} (${m.unit})`])], R.meterFor(p, s)?.id ?? '')}</select>` : `<span class="muted small">${R.info(p).unit}</span>`;
+  return `<div class="vtile"><label for="v-${p}">${p === 'kh' ? 'KH' : nameOf(p)}</label>${unit}
+    <input id="v-${p}" name="${p}" inputmode="decimal" autocomplete="off" aria-describedby="r-${p} s-${p}">
+    ${gauge(p, undefined, s)}
+    <span class="small muted" id="r-${p}">${t`Empfohlen ${rangeText(p, s)}`}</span>
+    <output class="small muted" id="s-${p}" data-state="${p}" data-last="${esc(last ? t`zuletzt ${val(p, last.value)}, ${ago(last.date)}` : t`noch nie gemessen`)}"></output>
+    <output class="calcline small" data-out="${p}"></output></div>`;
 }
+const valueTiles = (keys) => `<div class="vtiles">${keys.map(valueTile).join('')}</div>`;
 const groups = (keys, draw) => R.EXTRA_GROUPS.map(([name, all]) => [name, all.filter((p) => keys.includes(p))])
   .filter(([, have]) => have.length).map(([name, have]) => draw(name, have)).join('');
 /** Zeigt unter jedem Feld, was gespeichert wird. */
@@ -890,6 +899,15 @@ function showReadings() {
     const { shown, meter, value, stored } = R.reading(p, raw, store.settings);
     const unit = R.info(p).unit;
     const digits = R.info(p).digits + (p === 'kh' ? 1 : 0);
+    const state = $(`[data-state="${p}"]`, sheet);
+    const good = raw !== '' && stored >= 0;
+    const rate = good ? R.rating(p, stored, store.settings) : 0;
+    state.textContent = good ? rateText(p, stored, store.settings) : state.dataset.last;
+    state.className = `small ${!good ? 'muted' : rate ? 'off' : 'good'}`;
+    const pin = $('.pin', state.parentElement);
+    pin.hidden = !good;
+    pin.classList.toggle('out', rate !== 0);
+    if (good) pin.style.left = `${R.gauge(p, stored, store.settings).at}%`;
     if (!raw || (!meter && stored === value)) { out.textContent = ''; return; }
     if (!(value >= 0)) { out.textContent = t`Außerhalb des Messbereichs`; return; }
     out.innerHTML = [meter && `${fmt(shown, 4)} ${meter.how} = <b>${fmt(value, digits)} ${unit}</b> ${R.info(p).name}`,
@@ -913,16 +931,13 @@ function drawAdd(date, suggested = {}) {
   const { type, param } = addState;
   const list = store.entries;
   const converted = Object.keys(suggested).length > 0;
-  const last = (p) => input(C.measurements(list, p).at(-1)?.value);
   const extra = store.settings.active;
   const rest = R.EXTRA_KEYS.filter((p) => !extra.includes(p));
   const seg = segment('addtype', type, [['m', t`Messung`], ['x', t`Einzelgabe`], ['d', t`Pumpe`], ['n', t`Ereignis`], ['i', 'ICP']].filter(([v]) => v !== 'd' || s.system !== 'none'));
   const body = {
     m: () => `${seg}${dateField(date)}
-      <div class="stack">${stepper('KH', 'kh', '', R.meterFor('kh', store.settings) ? 1 : 0.1, `${unitFor('kh')}${last('kh') ? t`, zuletzt ${last('kh')} dKH` : ''}`)}${meterPick('kh')}</div>
-      ${stepper(t`Calcium`, 'ca', '', 5, `mg/l${last('ca') ? t`, zuletzt ${last('ca')}` : ''}`)}
-      ${groups(extra, (name, keys) => `<fieldset class="values"><legend>${name}</legend>${keys.map(valueRow).join('')}</fieldset>`)}
-      <details data-key="allvalues"><summary>${t`Weitere Werte (${rest.length})`}</summary>${groups(rest, (name, keys) => `<fieldset class="values"><legend>${name}</legend>${keys.map(valueRow).join('')}</fieldset>`)}
+      ${valueTiles(['kh', 'ca', ...extra])}
+      <details data-key="allvalues"><summary>${t`Weitere Werte (${rest.length})`}</summary>${groups(rest, (name, keys) => `<fieldset class="values"><legend>${name}</legend>${valueTiles(keys)}</fieldset>`)}
         <p class="muted small">${t`Was du regelmäßig misst, kannst du im Setup unter „Weitere Werte“ fest einblenden.`}</p></details>
       <p class="muted small">${t`Was du nicht gemessen hast, bleibt leer. Ein zweiter Wert am selben Tag ersetzt den ersten.`}</p>${refHint()}${saveBtn}`,
     x: () => `${seg}${dateField(date)}${choices.length > 1 ? segment('addparam', param, choices) : ''}
@@ -1511,6 +1526,7 @@ const actions = {
   icpskip: () => {}, // siehe openIcpCheck
   icptrend: (d) => openIcpTrend(d.k),
   icpall: (d) => { icpAll = d.v === '1'; render(); },
+  trend(d) { histTab = 'values'; if (![30, 90].includes(range) || C.measurements(store.entries, d.param).at(-1)?.date < C.addDays(C.today(), -range)) range = 0; go('history'); $(`[data-chart=${d.param}]`)?.closest('.card').scrollIntoView({ block: 'center' }); },
   histtab: (d) => { histTab = d.v; render(); },
   logkind: (d) => { logKind = d.v; render(); },
   icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
@@ -1662,7 +1678,7 @@ function saveRange(f, p) {
   const lo = C.parseNumber(f.elements[`lo:${p}`].value);
   const hi = C.parseNumber(f.elements[`hi:${p}`].value);
   const ok = lo >= 0 && hi > lo;
-  $('.error', f).textContent = ok ? '' : t`${R.EXTRA[p].name}: „von“ muss kleiner sein als „bis“. Der alte Bereich gilt weiter.`;
+  $('.error', f).textContent = ok ? '' : t`${nameOf(p)}: „von“ muss kleiner sein als „bis“. Der alte Bereich gilt weiter.`;
   if (ok) saveSetup({ ranges: { ...store.settings.ranges, [p]: [lo, hi] } });
 }
 

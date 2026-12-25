@@ -76,16 +76,22 @@ main > * { min-width: 0; }
 .value { font-size: 2.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
 .value small { font-size: 1rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 
-/* Skala wie auf der Dosierspritze eines Tropfentests */
-.syringe { position: relative; height: 48px; margin: 4px 0 2px; }
-.syringe .barrel { position: absolute; inset: 14px 0 auto; height: 16px; border-radius: 4px; overflow: hidden;
-  background: color-mix(in srgb, var(--c) 16%, var(--surface)); }
-.syringe .fill { height: 100%; background: var(--c); }
-.syringe .marks { position: absolute; inset: 14px 0 auto; height: 16px;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), color-mix(in srgb, var(--ink) 30%, transparent) calc(10% - 1px) 10%) 0 100% / 100% 6px no-repeat; }
-.syringe .goal { position: absolute; top: 8px; height: 28px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
-.syringe .ends span:nth-child(2) { position: absolute; transform: translateX(-50%); }
-.syringe .ends { position: absolute; inset: 33px 0 auto; display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); }
+/* Messwerte mit empfohlenem Bereich */
+.gauge { position: relative; display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.gauge i { position: absolute; }
+.gauge .zone { inset: 0 auto; border-radius: 5px; background: color-mix(in srgb, var(--good) 55%, var(--surface)); }
+.gauge .pin { top: -4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--good); border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--good); }
+.gauge .pin.out { background: var(--warn); box-shadow: 0 0 0 1.5px var(--warn); }
+.gauge .wish, .wishkey { width: 3px; border-radius: 2px; background: var(--ink); }
+.gauge .wish { top: -8px; height: 26px; margin-left: -1.5px; }
+.wishkey { display: inline-block; height: 14px; margin: 0 6px 0 12px; vertical-align: -2px; }
+.good { color: var(--good); font-weight: 600; }
+.gauges { list-style: none; margin: 0; padding: 0; }
+.gauges li + li { border-top: 1px solid var(--line); }
+.gauges button { width: 100%; border: 0; background: none; text-align: left; padding: 12px 0; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 6px 12px; }
+.gauges .gauge { grid-column: 1 / -1; margin: 3px 0; }
+.gname { font-weight: 600; } .gval { font-size: 1.375rem; font-weight: 700; line-height: 1.2; } .gval small { font-size: .875rem; font-weight: 600; color: var(--muted); }
+.gval, .gstate { text-align: right; } .gval { white-space: nowrap; }
 
 .note { border-radius: 14px; padding: 12px 14px; background: var(--sunk); font-size: .9375rem; }
 .note.warn { background: var(--warn-bg); }
@@ -157,10 +163,6 @@ details[open] summary::after { transform: rotate(90deg); }
 .check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; } .check input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
 
 /* Weitere Werte */
-.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 16px 12px; }
-.tiles li { display: grid; gap: 1px; align-content: start; }
-.tile { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-.tile small { font-size: .875rem; font-weight: 600; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips label { position: relative; }
 .chips input { position: absolute; opacity: 0; inset: 0; }
@@ -211,6 +213,8 @@ dialog h2 { font-size: 1.25rem; }
   .nav { inset: 0 auto 0 0; width: calc(112px + var(--left)); padding-right: 6px; border: 0; border-right: 1px solid var(--line); grid-template-columns: 1fr; align-content: center; gap: 10px; }
   .nav .add { order: -1; width: 88px; height: 70px; } .nav .add span { display: inline; }
   .hero .btn { width: auto; }
+  .gauges { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .gauges li:nth-child(2) { border-top: 0; }
   dialog { margin: auto; border-radius: 24px; }
   .toast { bottom: calc(28px + env(safe-area-inset-bottom)); }
 }
@@ -262,12 +266,14 @@ dialog h2 { font-size: 1.25rem; }
 /* Messwerte eintragen */
 .values { border: 0; margin: 0; padding: 0; min-width: 0; }
 .values legend { padding: 10px 0 4px; font-size: .875rem; font-weight: 600; color: var(--muted); }
-.vrow { display: grid; grid-template-columns: minmax(0, 1fr) 170px; align-items: center; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.vrow label { font-weight: 600; } .vrow label .small { display: block; font-weight: 400; }
-.vin { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
-.vin input { width: 100%; min-height: 48px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--sunk); padding: 0 12px; font-size: 1.125rem; font-weight: 600; text-align: right; }
-.vrow .meter, .vrow .calcline { grid-column: 1 / -1; }
-.meter { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: 13px; background: none; padding: 0 12px; font-size: 1rem; }
+.vtiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vtile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 2px 8px; padding: 6px 12px 12px; border-radius: 16px; background: var(--sunk); }
+.vtile > :not(label, label + *) { grid-column: 1 / -1; }
+.vtile label { font-weight: 600; min-height: 40px; display: flex; align-items: center; } .vtile label + * { justify-self: end; max-width: 100%; }
+.vtile input { width: 100%; min-width: 0; min-height: 48px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--surface); padding: 0 12px; font-size: 1.25rem; font-weight: 650; }
+.vtile .meter.set { grid-column: 1 / -1; justify-self: stretch; margin-top: -8px; }
+.vtile .gauge { margin: 8px 0 4px; }
+.meter { min-height: 40px; border: 0; background: none; padding: 0; font-size: 1rem; color: var(--accent); text-overflow: ellipsis; }
 .calcline:empty { display: none; }
 h2.group { margin-top: 8px; padding: 0 4px; }
 
