@@ -343,12 +343,27 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .doc h3 { font-size: 1.0625rem; }
 .doc ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 dialog code { overflow-wrap: anywhere; }
-.point { border-top: 1px solid var(--line); } .point summary { gap: 10px; font-variant-numeric: tabular-nums; }
-.point > .field, .shares { padding-bottom: 12px; }
-.shares { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
-.shares .field > span { font-size: .8125rem; border-bottom: 3px solid var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log button[aria-current=true] { font-weight: 650; } .log button[aria-current=true] .small { font-weight: 400; } .log li > span > .small { display: block; }
 .mix { display: grid; grid-template-columns: 76px minmax(0, 1fr) 64px; gap: 10px; align-items: center; min-height: 52px; }
 .mix [type=range] { min-width: 0; min-height: 44px; accent-color: var(--accent); }
-.mix span { justify-self: start; border-bottom: 3px solid var(--c); font-size: .9375rem; }
+.mix button { justify-self: start; min-height: 44px; border: 0; background: none; padding: 0 8px; margin-left: -8px; font-size: .9375rem; border-radius: 10px; text-decoration: underline 3px var(--c); text-underline-offset: 5px; }
+.mix button[aria-pressed=true] { background: var(--sunk); font-weight: 650; }
 .mix input:not([type=range]) { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--sunk); text-align: center; font-size: 1rem; }
+.light .was { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+/* Kurve der Reef Flare bearbeiten. Der Rand hält Punkte bei 0 und 100 % sowie 0 und 24 Uhr im Bild. */
+.curve { display: grid; gap: 8px; min-width: 0; }
+.plot { position: relative; height: 220px; padding: 16px; background: var(--sunk); border-radius: 13px; user-select: none; -webkit-user-select: none; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot path { fill: none; stroke: var(--c); stroke-width: 1.5; opacity: .45; vector-effect: non-scaling-stroke; }
+.plot .on { stroke-width: 3; opacity: 1; } .plot .grid { --c: var(--line); opacity: 1; } .plot .now { --c: var(--muted); stroke-dasharray: 3 3; opacity: 1; }
+.dots { position: absolute; inset: 16px; }
+.dots button { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; }
+.dots button::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: var(--surface); border: 3px solid var(--c); }
+.dots .on { z-index: 1; } .dots .on::after { inset: 8px; background: var(--c); border-color: var(--surface); box-shadow: 0 0 0 2px var(--c); }
+.curve .hours { display: flex; justify-content: space-between; font-size: .75rem; padding: 0 12px; }
+.spot { display: grid; grid-template-columns: 52px 1fr 52px; gap: 10px; align-items: end; }
+.spot > button { min-height: 48px; border: 0; border-radius: 13px; background: var(--sunk); font-size: 1.5rem; } .spot > button:disabled { opacity: .35; }
+.spot label { display: grid; gap: 4px; justify-items: center; }
+.spot input, .spot b { width: 100%; min-height: 48px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--sunk); text-align: center; font-size: 1.125rem; font-weight: 650; display: grid; place-items: center; }
+.spot b { border-color: transparent; } .spot [hidden] { display: none; }
+.curve .btn:disabled { opacity: .35; }

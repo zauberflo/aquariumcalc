@@ -144,7 +144,7 @@ export const TOPICS = [
         t`Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie die Leuchte. Am iPhone geht es nicht.`,
         t`Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.`,
         t`Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.`,
-        t`Stell Gesamtstärke und Kanäle mit den Reglern ein und tippe auf „Weiter zur Rückfrage“. Uhrzeiten änderst du mit „Zeitpunkte bearbeiten“.`,
+        t`Tippe in der Kurve auf einen Punkt und stell darunter Uhrzeit und Kanäle ein. Du kannst Punkte auch ziehen, mit „Punkt hinzufügen“ ergänzen und mit „Punkt löschen“ entfernen. Tippe dann auf „Weiter zur Rückfrage“.`,
         t`Du kannst auch ein anderes Programm antippen oder „Programm kopieren“ und „Neues Programm“ nehmen.`,
         t`Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.`,
       ],

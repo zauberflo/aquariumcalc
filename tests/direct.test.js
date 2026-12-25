@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanDevice, latest } from '../docs/js/devices.js';
 import { isLan, isProgram, isProgramName, lightWayOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, readPrograms, stateOf, wayOf, writeProgram } from '../docs/js/direct.js';
-import { daySum, flarePoints, parseLight, scaleFlare } from '../docs/js/lights.js';
+import { daySum, flarePoints, parseLight } from '../docs/js/lights.js';
 
 const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p))).buffer;
 const SERIAL = 'RFTC000000000001';
@@ -204,14 +204,4 @@ test('Reef Flare: Lichtmenge vergleichen und hinterlegte Einstellung als Vorlage
   assert.deepEqual(flarePoints(channels), DAY);
   assert.equal(flarePoints(channels.slice(1)), null);
   assert.ok(Math.abs(daySum(channels, 60) / daySum(channels, 50) - 1.2) < 1e-9);
-});
-
-test('Reef Flare: einen Kanal über den ganzen Tag heben oder senken', () => {
-  const p = [[0, 0, 0, 0, 0, 0, 0, 0], [600, 20, 0, 40, 30, 0, 0, 10], [720, 40, 0, 80, 60, 0, 0, 20], [1440, 0, 0, 0, 0, 0, 0, 0]];
-  const col = (points, n) => points.map((x) => x[n + 1]);
-  assert.deepEqual(col(scaleFlare(p, 0, 60), 0), [0, 30, 60, 0]);
-  assert.deepEqual(col(scaleFlare(p, 0, 60), 2), col(p, 2)); // andere Kanäle bleiben
-  assert.deepEqual(col(scaleFlare(p, 5, 10), 5), [0, 5, 10, 0]); // bisher aus: Verlauf des stärksten Kanals
-  assert.deepEqual(col(scaleFlare(p, 6, 0), 6), [0, 0, 0, 0]);
-  assert.ok(isProgram({ points: scaleFlare(p, 3, 100), level: 50 }));
 });
