@@ -133,7 +133,7 @@ export const HELP_EN = {
   'Du musst gerade nichts tun': 'Nothing to do right now',
   'Die letzte Messung von KH oder Calcium war {0}.': 'The last KH or calcium test was {0}.',
   'Ich will das Programm meiner Reef Flare ändern': 'I want to change my Reef Flare’s program',
-  'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome, on the same Wi-Fi as the light.',
+  'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie die Leuchte. Am iPhone geht es nicht.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome on a computer or Android, on the same Wi-Fi as the light. It doesn’t work on iPhone.',
   'Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.': 'Tap the light, then “Change the light’s programs”.',
   'Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.': 'Under “Also change”, choose other lights that should run the same way.',
   'Stell Gesamtstärke und Kanäle mit den Reglern ein und tippe auf „Weiter zur Rückfrage“. Uhrzeiten änderst du mit „Zeitpunkte bearbeiten“.': 'Set overall intensity and channels with the sliders, then tap “Review the change”. To change times, use “Edit points in time”.',

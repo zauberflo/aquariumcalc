@@ -1525,14 +1525,16 @@ function openLight(id) {
   const others = L.history(store.entries).filter((x) => x.id !== id && names.some((n) => L.isFor(x.data, n)));
   // Teile der Gruppe können inzwischen anders eingestellt sein
   const moved = names.length < 2 ? [] : names.map((n) => [n, L.history(store.entries, n)[0]]).filter(([, x]) => x.id !== id);
+  const isLatest = names.some((n) => L.history(store.entries, n)[0]?.id === id);
   openSheet(names.map((n) => lampLabel(n)).join(', '), `<p class="muted">${[t`Eingestellt am ${dateFull(e.date)}`, lightFacts(d)].filter(Boolean).join(' · ')}</p>
-    ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Ändern“ ergänzen.`}</p>`}
+    ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Eintrag ändern“ ergänzen.`}</p>`}
     ${moved.map(([n, x]) => `<p class="note small">${t`${esc(n)} hat seit ${dateFull(x.date)} eine neuere Einstellung.`}</p>`).join('')}
+    ${isLatest ? lampChange(names) : ''}
     ${d.note ? `<p>${esc(d.note)}</p>` : ''}
     ${d.file ? `<button type="button" class="btn soft" data-act="lightsave" data-id="${esc(id)}">${t`Exportdatei speichern`}</button>
     <p class="muted small">${t`Die Datei „${esc(d.file.name)}“ ist unverändert hinterlegt. Du kannst sie in der App deiner Leuchte wieder einlesen oder weitergeben.`}</p>` : ''}
     ${others.length ? `<details><summary>${t`Weitere Einstellungen (${others.length})`}</summary><ul class="log plain">${others.map((o) => `<li><button type="button" data-act="light" data-id="${esc(o.id)}"><span>${dateFull(o.date)}<span class="muted small">${[names.length > 1 || o.data.also ? esc(L.lampNames(o.data).join(', ')) : '', lightFacts(o.data)].filter(Boolean).join(' · ')}</span></span></button></li>`).join('')}</ul></details>` : ''}
-    <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
+    <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Eintrag ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
   watchLight(d.channels);
 }
 let lampName; // vom Gerät vorgegebener Name der Leuchte
@@ -1570,7 +1572,8 @@ function openLightForm(d, e) {
   const isKnown = (n) => known.some((x) => x.toLowerCase() === n.toLowerCase());
   const other = chosen.filter((n) => !isKnown(n)).join(', ');
   const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
-  openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
+  openSheet(e ? t`Eintrag ändern` : t`Einstellung hinterlegen`, `
+    ${e ? `<p class="note small">${t`Hier änderst du nur den Eintrag in AquaCalc. An der Leuchte ändert sich dadurch nichts.`}${read ? ` ${t`Die Kanäle stammen aus der Leuchte oder ihrer Datei und lassen sich hier nicht ändern.`}` : ''}</p>` : ''}
     ${d.live ? `<p class="ok">${t`Programm aus der Leuchte gelesen. Prüfe es und tippe auf „Speichern“.`}</p>` : e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
@@ -1680,15 +1683,25 @@ function openGadgetForm(maker, e) {
     return '';
   });
 }
+/** iPhone und iPad: Dort lässt jeder Browser die unverschlüsselte Verbindung zu Geräten im WLAN nicht zu */
+const isApple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const NEED_HOST = () => `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`;
+const appleNote = () => `<p class="note"><b>${t`Am iPhone und iPad kann AquaCalc die Leuchte nicht ändern oder auslesen.`}</b> ${t`Der Browser lässt dort keine Verbindung zu Geräten im WLAN zu. Öffne AquaCalc in Chrome am Computer oder an Android. Am iPhone änderst du Kanäle und Zeiten auf der Seite der Leuchte.`}</p>`;
+const programsBtn = (id) => `<button type="button" class="btn soft" data-act="programs" data-id="${esc(id)}">${t`Programme der Leuchte ändern`}</button>`;
+/** Weg vom Eintrag im Lichtverlauf zur Leuchte selbst */
+function lampChange(names) {
+  const e = store.entries.find((x) => x.type === 'g' && Direct.lightWayOf(x.data) && Direct.isLan(x.data.host) && names.some((n) => n.toLowerCase() === x.data.name.toLowerCase()));
+  if (!e) return '';
+  return isApple ? `${appleNote()}${outLink(`http://${e.data.host}`, t`Seite der Leuchte öffnen`)}` : programsBtn(e.id);
+}
 /** Lichteinstellungen derselben Leuchte; verbunden sind sie über den Namen. */
 function gadgetLight(id, d) {
   const [last] = L.history(store.entries, d.name);
   const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
   return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, lightTitle(last.data), t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>${last.data.channels.length ? lightChart(last.data.channels) : ''}` : ''}
-    ${Direct.lightWayOf(d) ? (Direct.isLan(d.host) ? `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
+    ${Direct.lightWayOf(d) ? (!Direct.isLan(d.host) ? NEED_HOST() : isApple ? appleNote() : `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
     <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>
-    <button type="button" class="btn soft" data-act="programs" data-id="${esc(id)}">${t`Programme der Leuchte ändern`}</button>`
-    : `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`) : ''}
+    ${programsBtn(id)}`) : ''}
     <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
 }
 function openGadget(id) {

@@ -141,7 +141,7 @@ export const TOPICS = [
       go: [t`Einstellung hinterlegen`, { act: 'lightnew' }] },
     { key: 'programme', title: t`Ich will das Programm meiner Reef Flare ändern`,
       steps: [
-        t`Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.`,
+        t`Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie die Leuchte. Am iPhone geht es nicht.`,
         t`Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.`,
         t`Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.`,
         t`Stell Gesamtstärke und Kanäle mit den Reglern ein und tippe auf „Weiter zur Rückfrage“. Uhrzeiten änderst du mit „Zeitpunkte bearbeiten“.`,
