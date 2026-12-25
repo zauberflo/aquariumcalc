@@ -1481,7 +1481,7 @@ function lightChart(channels, prev = []) {
     const old = prev.find((c) => c.k === k);
     const changed = old && L.peak(old.p) !== L.peak(p);
     return `<li style="--c:${L.channelColor(k)}"><span>${esc(L.channelName(k))}</span>
-      <svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0 100L${line(p)}L1440 100Z"/><path class="edge" d="M${line(p)}"/></svg>
+      <svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0 100L${line(p)}L1440 100Z"/><path class="edge" d="M${line(p)}"/>${old && line(old.p) !== line(p) ? `<path class="was" d="M${line(old.p)}"/>` : ''}</svg>
       <span class="num"><b data-channel="${esc(k)}">${percent(L.peak(p))}</b>${changed ? `<small class="muted">${t`zuvor ${percent(L.peak(old.p))}`}</small>` : ''}</span></li>`;
   }).join('')}</ul>
     <div class="hours muted" aria-hidden="true">${[0, 6, 12, 18, 24].map((h) => `<span>${h}</span>`).join('')}</div>
@@ -1525,14 +1525,16 @@ function openLight(id) {
   const others = L.history(store.entries).filter((x) => x.id !== id && names.some((n) => L.isFor(x.data, n)));
   // Teile der Gruppe können inzwischen anders eingestellt sein
   const moved = names.length < 2 ? [] : names.map((n) => [n, L.history(store.entries, n)[0]]).filter(([, x]) => x.id !== id);
+  const isLatest = names.some((n) => L.history(store.entries, n)[0]?.id === id);
   openSheet(names.map((n) => lampLabel(n)).join(', '), `<p class="muted">${[t`Eingestellt am ${dateFull(e.date)}`, lightFacts(d)].filter(Boolean).join(' · ')}</p>
-    ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Ändern“ ergänzen.`}</p>`}
+    ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Eintrag ändern“ ergänzen.`}</p>`}
     ${moved.map(([n, x]) => `<p class="note small">${t`${esc(n)} hat seit ${dateFull(x.date)} eine neuere Einstellung.`}</p>`).join('')}
+    ${isLatest ? lampChange(names) : ''}
     ${d.note ? `<p>${esc(d.note)}</p>` : ''}
     ${d.file ? `<button type="button" class="btn soft" data-act="lightsave" data-id="${esc(id)}">${t`Exportdatei speichern`}</button>
     <p class="muted small">${t`Die Datei „${esc(d.file.name)}“ ist unverändert hinterlegt. Du kannst sie in der App deiner Leuchte wieder einlesen oder weitergeben.`}</p>` : ''}
     ${others.length ? `<details><summary>${t`Weitere Einstellungen (${others.length})`}</summary><ul class="log plain">${others.map((o) => `<li><button type="button" data-act="light" data-id="${esc(o.id)}"><span>${dateFull(o.date)}<span class="muted small">${[names.length > 1 || o.data.also ? esc(L.lampNames(o.data).join(', ')) : '', lightFacts(o.data)].filter(Boolean).join(' · ')}</span></span></button></li>`).join('')}</ul></details>` : ''}
-    <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
+    <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Eintrag ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
   watchLight(d.channels);
 }
 let lampName; // vom Gerät vorgegebener Name der Leuchte
@@ -1570,7 +1572,8 @@ function openLightForm(d, e) {
   const isKnown = (n) => known.some((x) => x.toLowerCase() === n.toLowerCase());
   const other = chosen.filter((n) => !isKnown(n)).join(', ');
   const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
-  openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
+  openSheet(e ? t`Eintrag ändern` : t`Einstellung hinterlegen`, `
+    ${e ? `<p class="note small">${t`Hier änderst du nur den Eintrag in AquaCalc. An der Leuchte ändert sich dadurch nichts.`}${read ? ` ${t`Die Kanäle stammen aus der Leuchte oder ihrer Datei und lassen sich hier nicht ändern.`}` : ''}</p>` : ''}
     ${d.live ? `<p class="ok">${t`Programm aus der Leuchte gelesen. Prüfe es und tippe auf „Speichern“.`}</p>` : e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
@@ -1680,15 +1683,25 @@ function openGadgetForm(maker, e) {
     return '';
   });
 }
+/** iPhone und iPad: Dort lässt jeder Browser die unverschlüsselte Verbindung zu Geräten im WLAN nicht zu */
+const isApple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const NEED_HOST = () => `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`;
+const appleNote = () => `<p class="note"><b>${t`Am iPhone und iPad kann AquaCalc die Leuchte nicht ändern oder auslesen.`}</b> ${t`Der Browser lässt dort keine Verbindung zu Geräten im WLAN zu. Öffne AquaCalc in Chrome am Computer oder an Android. Am iPhone änderst du Kanäle und Zeiten auf der Seite der Leuchte.`}</p>`;
+const programsBtn = (id) => `<button type="button" class="btn soft" data-act="programs" data-id="${esc(id)}">${t`Programme der Leuchte ändern`}</button>`;
+/** Weg vom Eintrag im Lichtverlauf zur Leuchte selbst */
+function lampChange(names) {
+  const e = store.entries.find((x) => x.type === 'g' && Direct.lightWayOf(x.data) && Direct.isLan(x.data.host) && names.some((n) => n.toLowerCase() === x.data.name.toLowerCase()));
+  if (!e) return '';
+  return isApple ? `${appleNote()}${outLink(`http://${e.data.host}`, t`Seite der Leuchte öffnen`)}` : programsBtn(e.id);
+}
 /** Lichteinstellungen derselben Leuchte; verbunden sind sie über den Namen. */
 function gadgetLight(id, d) {
   const [last] = L.history(store.entries, d.name);
   const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
   return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, lightTitle(last.data), t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>${last.data.channels.length ? lightChart(last.data.channels) : ''}` : ''}
-    ${Direct.lightWayOf(d) ? (Direct.isLan(d.host) ? `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
+    ${Direct.lightWayOf(d) ? (!Direct.isLan(d.host) ? NEED_HOST() : isApple ? appleNote() : `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
     <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>
-    <button type="button" class="btn soft" data-act="programs" data-id="${esc(id)}">${t`Programme der Leuchte ändern`}</button>`
-    : `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`) : ''}
+    ${programsBtn(id)}`) : ''}
     <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
 }
 function openGadget(id) {
@@ -1775,7 +1788,8 @@ function keepProgram(id, now) {
 /** Andere Reef Flares, die mitgeändert werden können */
 const otherFlares = (id) => store.entries.filter((e) => e.type === 'g' && e.id !== id && Direct.lightWayOf(e.data) && Direct.isLan(e.data.host));
 
-function openPrograms(id, now) {
+/** draft = noch nicht geschriebene Werte, nach „Abbrechen“ in der Rückfrage */
+function openPrograms(id, now, draft) {
   const e = gadget(id);
   if (!e) return;
   const running = Direct.isProgram(now) && now.slots[now.slot] !== '';
@@ -1786,8 +1800,8 @@ function openPrograms(id, now) {
     <ul class="log plain">${now.slots.map((name, i) => (!name && i !== now.slot ? '' : `<li><button type="button" data-slot="${i}"${i === now.slot ? ' aria-current="true"' : ''}><span>${programName(now, i)}<span class="muted small">${i === now.slot ? [t`läuft gerade`, running && lampFacts(now)].filter(Boolean).join(' · ') : t`antippen, um es laufen zu lassen`}</span></span></button></li>`)).join('')}</ul>
     ${others.length ? `<fieldset class="values"><legend>${t`Auch ändern`}</legend><div class="chips">${others.map((o) => `<label><input type="checkbox" name="mate" value="${esc(o.id)}"${mates && L.isFor(mates, o.data.name) ? ' checked' : ''}><span>${esc(o.data.name)}</span></label>`).join('')}</div></fieldset>` : ''}
     ${running ? `${stepper(t`Gesamtstärke`, 'level', now.level, 1, t`in %`)}
-    <button type="button" class="btn" data-do="level">${t`Gesamtstärke ändern`}</button>
-    <button type="button" class="btn soft" data-do="edit">${t`Programm bearbeiten`}</button>
+    <div class="curve"></div>
+    <button type="button" class="btn" data-do="save">${t`Weiter zur Rückfrage`}</button>
     <button type="button" class="btn soft" data-do="copy">${t`Programm kopieren`}</button>` : ''}
     <button type="button" class="btn soft" data-do="new">${t`Neues Programm`}</button>
     ${old.length ? `<details><summary>${t`Frühere Stände (${old.length})`}</summary><ul class="log plain">${old.map((x, i) => `<li><button type="button" data-old="${i}"><span>${t`geändert ${agoMs(x.at)}`}<span class="muted small">${lampFacts(x)}</span></span></button></li>`).join('')}</ul></details>` : ''}
@@ -1796,27 +1810,33 @@ function openPrograms(id, now) {
   const again = () => openPrograms(id, now);
   const ask = (op, back = again) => confirmProgram([id, ...[...form.querySelectorAll('[name=mate]:checked')].map((x) => x.value)], id, now, op, back);
   const say = (msg) => { $('.error', form).textContent = msg; };
+  let curve;
   form.onclick = (ev) => {
     const b = ev.target.closest('[data-slot], [data-do], [data-old]');
     if (!b) return;
     const { slot, old: i, do: act } = b.dataset;
     if (slot !== undefined) { if (Number(slot) !== now.slot) ask({ kind: 'select', slot: Number(slot) }); return; }
     if (i !== undefined) { ask({ kind: 'update', points: old[i].points, level: old[i].level }); return; }
-    if (act === 'level') {
-      const level = C.parseNumber(form.elements.level.value);
-      if (!Number.isInteger(level) || level < 0 || level > 100) say(BAD_SHARE);
-      else if (level === now.level) say(t`Die Gesamtstärke ist schon so eingestellt.`);
-      else ask({ kind: 'update', points: now.points, level });
-      return;
+    if (act !== 'save' && !now.slots.includes('')) { say(Direct.FULL); return; }
+    const own = { points: now.points, level: now.level }; // samt schon verstellter Werte
+    if (running) {
+      own.points = curve.points();
+      own.level = C.parseNumber(form.elements.level.value);
+      const error = curve.error() || (Number.isInteger(own.level) && own.level >= 0 && own.level <= 100 ? '' : BAD_SHARE);
+      if (error) { say(error); return; }
     }
-    if (act !== 'edit' && !now.slots.includes('')) { say(Direct.FULL); return; }
-    const own = { points: now.points, level: now.level };
-    if (act === 'edit') openProgramForm(t`Programm bearbeiten`, { ...own, kind: 'update' }, ask, again);
-    else if (act === 'copy') openProgramForm(t`Programm kopieren`, { ...own, kind: 'create', name: copyName(now) }, ask, again);
-    else openProgramForm(t`Neues Programm`, { points: SAMPLE, level: running ? Math.min(50, now.level) : 50, kind: 'create', name: '', fresh: true }, ask, again);
+    const back = () => openPrograms(id, now, running ? own : undefined);
+    if (act === 'save') {
+      if (Direct.sameProgram(now, own)) say(t`Du hast noch nichts geändert.`);
+      else ask({ kind: 'update', ...own }, back);
+    } else if (act === 'copy') openProgramForm(t`Programm kopieren`, { ...own, name: copyName(now) }, ask, back);
+    else openProgramForm(t`Neues Programm`, { points: SAMPLE, level: running ? Math.min(50, now.level) : 50, name: '', fresh: true }, ask, back);
   };
   // Eingabetaste im Feld ist kein Speichern
-  form.onsubmit = (ev) => { ev.preventDefault(); form.querySelector('[data-do=level]')?.click(); };
+  form.onsubmit = (ev) => { ev.preventDefault(); form.querySelector('[data-do=save]')?.click(); };
+  if (!running) return;
+  curve = curveEditor($('.curve', form), (draft ?? now).points);
+  if (draft) form.elements.level.value = draft.level;
 }
 const BAD_SHARE = t`Bitte ganze Zahlen von 0 bis 100 % eingeben.`;
 function copyName(now) {
@@ -1829,86 +1849,153 @@ function copyName(now) {
 /** Schwaches Beispiel für den Anfang, Reihenfolge der Kanäle wie in L.FLARE */
 const SAMPLE = [[0, 0, 0, 0, 0, 0, 0, 0], [600, 0, 0, 0, 0, 0, 0, 0], [720, 20, 20, 40, 40, 0, 0, 10], [1080, 20, 20, 40, 40, 0, 0, 10], [1200, 0, 0, 0, 0, 0, 0, 0], [1440, 0, 0, 0, 0, 0, 0, 0]];
 
-/** prog: {kind, points, level, name?, fresh?}; done(op, back) führt zur Rückfrage */
+/**
+ * Kurve zum Bearbeiten: Punkte des gewählten Kanals antippen oder ziehen, darunter alle Kanäle des gewählten Punkts.
+ * Liefert {points(), error(), set(points)}.
+ */
+function curveEditor(box, start) {
+  let points = start.map((x) => [...x]);
+  let bad = ''; // Eingabe, die nicht übernommen wurde
+  const top = (i) => Math.max(...points[i].slice(1));
+  const strongest = () => points.reduce((a, _, i) => (top(i) > top(a) ? i : a), 0);
+  let at = strongest();
+  let ch = points[at].reduce((a, v, i) => (i && v > points[at][a + 1] ? i - 1 : a), 0);
+  const edge = (i) => i === 0 || i === points.length - 1;
+  const name = (n) => L.channelName(L.FLARE[n]);
+  box.innerHTML = `<p class="muted small">${t`Tippe einen Punkt an oder ziehe ihn: nach oben oder unten für die Stärke, zur Seite für die Uhrzeit.`}</p>
+    <div class="plot"><svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true">${[25, 50, 75].map((y) => `<path class="grid" d="M0 ${y}H1440"/>`).join('')}<path class="now"/>${L.FLARE.map((k) => `<path class="line" style="--c:${L.channelColor(k)}"/>`).join('')}</svg><div class="dots"></div></div>
+    <div class="hours muted" aria-hidden="true">${[0, 6, 12, 18, 24].map((h) => `<span>${h}</span>`).join('')}</div>
+    <div class="spot"><button type="button" data-go="-1" aria-label="${t`Voriger Punkt`}">‹</button><label><span class="muted small"></span><input type="time" aria-label="${t`Uhrzeit`}"><b>24:00</b></label><button type="button" data-go="1" aria-label="${t`Nächster Punkt`}">›</button></div>
+    ${L.FLARE.map((k, n) => `<div class="mix" style="--c:${L.channelColor(k)}"><button type="button" data-ch="${n}">${name(n)}</button><input type="range" min="0" max="100" data-mix="${n}" aria-label="${name(n)}"><input data-mix="${n}" inputmode="numeric" autocomplete="off" maxlength="3" aria-label="${t`${name(n)} in %`}"></div>`).join('')}
+    <div class="btns"><button type="button" class="btn soft" data-add>${t`Punkt hinzufügen`}</button><button type="button" class="btn danger" data-drop>${t`Punkt löschen`}</button></div>`;
+  const dots = $('.dots', box);
+  const time = $('input[type=time]', box);
+  /** Alles nach points zeichnen; keep = Feld, in dem gerade getippt wird */
+  const draw = (keep) => {
+    box.querySelectorAll('.line').forEach((path, n) => {
+      path.setAttribute('d', `M${points.map((x) => `${x[0]} ${100 - x[n + 1]}`).join('L')}`);
+      path.classList.toggle('on', n === ch);
+    });
+    $('.now', box).setAttribute('d', `M${points[at][0]} 0V100`);
+    if (dots.children.length !== points.length) dots.innerHTML = points.map((_, i) => `<button type="button" data-dot="${i}"></button>`).join('');
+    points.forEach((x, i) => {
+      const b = dots.children[i];
+      b.style.left = `${x[0] / 14.4}%`;
+      b.style.top = `${100 - x[ch + 1]}%`;
+      b.style.setProperty('--c', L.channelColor(L.FLARE[ch]));
+      b.classList.toggle('on', i === at);
+      b.setAttribute('aria-label', `${clock(x[0])}, ${name(ch)} ${percent(x[ch + 1])}`);
+    });
+    $('.spot span', box).textContent = t`Punkt ${at + 1} von ${points.length}`;
+    time.hidden = edge(at);
+    $('.spot b', box).hidden = !edge(at);
+    $('.spot b', box).textContent = clock(points[at][0]);
+    if (time !== keep) time.value = edge(at) ? '' : clock(points[at][0]);
+    box.querySelectorAll('[data-mix]').forEach((x) => { if (x !== keep) x.value = points[at][Number(x.dataset.mix) + 1]; });
+    box.querySelectorAll('[data-ch]').forEach((b, n) => b.setAttribute('aria-pressed', n === ch));
+    $('[data-go="-1"]', box).disabled = at === 0;
+    $('[data-go="1"]', box).disabled = at === points.length - 1;
+    $('[data-drop]', box).disabled = edge(at);
+  };
+  const say = (msg) => { bad = msg; $('.error', box.closest('form')).textContent = msg; };
+  const go = (i) => { at = i; say(''); draw(); };
+  /** Uhrzeit nur zwischen den Nachbarn */
+  const fits = (i, min) => min > points[i - 1][0] && min < points[i + 1][0];
+
+  box.addEventListener('input', (ev) => {
+    const el = ev.target;
+    if (el === time) {
+      const min = minutes(time.value);
+      if (!Number.isFinite(min)) { say(t`Bitte jede Uhrzeit ausfüllen.`); return; }
+      if (!fits(at, min)) { say(t`Die Uhrzeit muss zwischen ${clock(points[at - 1][0])} und ${clock(points[at + 1][0])} liegen.`); return; }
+      points[at][0] = min;
+    } else if (el.dataset.mix !== undefined) {
+      const raw = el.value.trim();
+      if (!/^\d{1,3}$/.test(raw) || Number(raw) > 100) { say(BAD_SHARE); return; }
+      ch = Number(el.dataset.mix);
+      points[at][ch + 1] = Number(raw);
+    } else return;
+    say('');
+    draw(el);
+  });
+  let dragged = false;
+  box.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button');
+    if (b?.dataset.dot) { if (!dragged) go(Number(b.dataset.dot)); dragged = false; return; }
+    if (b?.dataset.go) { go(at + Number(b.dataset.go)); return; }
+    if (b?.dataset.ch) { ch = Number(b.dataset.ch); draw(); return; }
+    if (b && 'drop' in b.dataset) { points.splice(at, 1); go(at - 1); return; }
+    if (b && 'add' in b.dataset) {
+      if (points.length >= 31) { say(t`Mehr als 31 Punkte kann die Leuchte nicht speichern.`); return; }
+      // Hinter dem gewählten Punkt, auf der bisherigen Linie
+      const next = Math.min(at + 1, points.length - 1);
+      const min = Math.floor((points[next - 1][0] + points[next][0]) / 2);
+      if (min === points[next - 1][0]) { say(t`Hier ist kein Platz für einen weiteren Punkt.`); return; }
+      points.splice(next, 0, [min, ...lampChannels(points).map((c) => Math.round(L.valueAt(c.p, min)))]);
+      go(next);
+      return;
+    }
+    const plot = ev.target.closest('.plot');
+    if (!plot) return;
+    const r = plot.getBoundingClientRect();
+    const min = ((ev.clientX - r.left) / r.width) * L.DAY;
+    go(points.reduce((a, x, i) => (Math.abs(x[0] - min) < Math.abs(points[a][0] - min) ? i : a), 0));
+  });
+  dots.addEventListener('pointerdown', (ev) => {
+    const b = ev.target.closest('[data-dot]');
+    if (!b || ev.button) return;
+    dragged = false;
+    const i = Number(b.dataset.dot);
+    const r = dots.getBoundingClientRect();
+    const [min0, v0] = [points[i][0], points[i][ch + 1]];
+    let axis = ''; // die erste Richtung gilt, sonst verrutscht beim Heben die Uhrzeit
+    b.setPointerCapture(ev.pointerId);
+    b.onpointermove = (m) => {
+      const [dx, dy] = [m.clientX - ev.clientX, m.clientY - ev.clientY];
+      if (!axis) {
+        if (Math.hypot(dx, dy) < 6) return;
+        axis = Math.abs(dx) > Math.abs(dy) && !edge(i) ? 'x' : 'y';
+        dragged = true;
+        go(i);
+      }
+      if (axis === 'y') points[i][ch + 1] = Math.round(Math.max(0, Math.min(100, v0 - (dy / r.height) * 100)));
+      else points[i][0] = Math.max(points[i - 1][0] + 1, Math.min(points[i + 1][0] - 1, Math.round((min0 + (dx / r.width) * L.DAY) / 5) * 5));
+      draw();
+    };
+    b.onpointerup = b.onpointercancel = () => { b.onpointermove = null; };
+  });
+  draw();
+  return { points: () => points.map((x) => [...x]), error: () => bad, set: (list) => { points = list.map((x) => [...x]); go(strongest()); } };
+}
+
+/** Neues Programm oder Kopie. prog: {points, level, name, fresh?}; done(op, back) führt zur Rückfrage */
 function openProgramForm(title, prog, done, cancel) {
-  let points = prog.points.map((x) => [...x]);
   const saved = prog.fresh ? L.history(store.entries).map((x) => ({ x, points: L.flarePoints(x.data.channels), level: Math.round(x.data.level ?? 100) })).filter((o) => o.points && Direct.isProgram(o)).slice(0, 20) : [];
-  const last = (i) => i === 0 || i === points.length - 1;
-  const best = (x) => t`stärkster Kanal ${percent(Math.max(...x.slice(1)))}`;
-  const row = (x, i, open) => `<details class="point" data-i="${i}"${open ? ' open' : ''}><summary>${clock(x[0])}<span class="muted small">${best(x)}</span></summary>
-    ${last(i) ? '' : `<label class="field"><span>${t`Uhrzeit`}</span><input type="time" name="t" value="${clock(x[0])}"></label>`}
-    <div class="shares">${L.FLARE.map((k, n) => `<label class="field" style="--c:${L.channelColor(k)}"><span>${L.channelName(k)}</span><input name="c${n}" value="${x[n + 1]}" inputmode="numeric" autocomplete="off" maxlength="3"></label>`).join('')}</div>
-    ${last(i) ? '' : `<button type="button" class="btn danger" data-drop="${i}">${t`Punkt löschen`}</button>`}</details>`;
-  openSheet(title, `${prog.kind === 'create' ? `${field(t`Name des Programms`, 'name', prog.name, t`höchstens ${Direct.MAX_NAME} Zeichen`, 'text').replace('maxlength="60"', `maxlength="${Direct.MAX_NAME}"`)}` : ''}
+  let curve;
+  openSheet(title, `${field(t`Name des Programms`, 'name', prog.name, t`höchstens ${Direct.MAX_NAME} Zeichen`, 'text').replace('maxlength="60"', `maxlength="${Direct.MAX_NAME}"`)}
     ${saved.length ? `<label class="field"><span>${t`Vorlage`}</span><select name="from">${options([['', t`Beispiel`], ...saved.map((o, i) => [String(i), `${dateFull(o.x.date)} · ${lightTitle(o.x.data) || esc(o.x.data.name)}`])], '')}</select></label>` : ''}
     ${prog.fresh ? `<p class="note small">${t`Das Beispiel ist bewusst schwach und keine Empfehlung für deine Korallen. Passe es an.`}</p>` : ''}
-    <div data-chart></div>
     ${stepper(t`Gesamtstärke`, 'level', prog.level, 1, t`in %`)}
-    <div><h3>${t`Punkte im Tagesverlauf`}</h3><p class="muted small">${t`Zwischen zwei Punkten regelt die Leuchte gleichmäßig. Alle Werte in Prozent.`}</p><div data-points></div></div>
-    <button type="button" class="btn soft" data-add>${t`Punkt hinzufügen`}</button>
+    <div class="curve"></div>
     <button class="btn">${t`Weiter zur Rückfrage`}</button>
     <button type="button" class="btn soft" data-back>${t`Abbrechen`}</button>`, (f) => {
-    const { error } = collect();
-    if (error) return error;
+    if (curve.error()) return curve.error();
     const level = C.parseNumber(f.elements.level.value);
     if (!Number.isInteger(level) || level < 0 || level > 100) return BAD_SHARE;
-    const name = f.elements.name?.value.trim();
-    if (prog.kind === 'create' && !Direct.isProgramName(name)) return t`Bitte einen Namen eintragen.`;
-    const next = { ...prog, points, level, ...(name && { name }) };
-    if (!Direct.isProgram(next)) return t`Ein Programm hat 2 bis 31 Punkte. Jede Uhrzeit muss nach der vorigen liegen.`;
-    if (prog.kind === 'update' && Direct.sameProgram(next, prog.base ?? prog)) return t`Du hast noch nichts geändert.`;
-    done({ kind: next.kind, points, level, name }, () => openProgramForm(title, { ...next, base: prog.base ?? prog }, done, cancel));
+    const name = f.elements.name.value.trim();
+    if (!Direct.isProgramName(name)) return t`Bitte einen Namen eintragen.`;
+    const next = { points: curve.points(), level, name };
+    done({ kind: 'create', ...next }, () => openProgramForm(title, { ...prog, ...next }, done, cancel));
     return '';
   });
   const form = $('form', sheet);
-  const box = $('[data-points]', form);
-  const draw = (open) => { box.innerHTML = points.map((x, i) => row(x, i, i === open)).join(''); chart(); };
-  const chart = () => { $('[data-chart]', form).innerHTML = lightChart(lampChannels(points)); watchLight(lampChannels(points)); };
-  /** Übernimmt die Felder in points; error nennt das erste Problem */
-  function collect() {
-    let error = '';
-    const next = points.map((x, i) => {
-      const el = $(`[data-i="${i}"]`, box);
-      const at = last(i) ? x[0] : minutes($('[name=t]', el).value);
-      const l = L.FLARE.map((_, n) => { const raw = $(`[name=c${n}]`, el).value.trim(); return /^\d{1,3}$/.test(raw) ? Number(raw) : NaN; });
-      if (l.some((v) => !(v <= 100))) error ||= `${clock(x[0])}: ${BAD_SHARE}`;
-      if (!Number.isFinite(at)) error ||= t`Bitte jede Uhrzeit ausfüllen.`;
-      return [at, ...l];
-    });
-    next.forEach((x, i) => { if (i && !(x[0] > next[i - 1][0])) error ||= t`Ein Programm hat 2 bis 31 Punkte. Jede Uhrzeit muss nach der vorigen liegen.`; });
-    if (!error) points = next;
-    return { error };
-  }
-  box.oninput = () => {
-    if (collect().error) return; // halb getippt
-    points.forEach((x, i) => { $(`[data-i="${i}"] summary`, box).innerHTML = `${clock(x[0])}<span class="muted small">${best(x)}</span>`; });
-    chart();
-  };
-  form.onclick = (ev) => {
-    const b = ev.target.closest('[data-add], [data-drop], [data-back]');
-    if (!b) return;
-    if ('back' in b.dataset) { cancel(); return; }
-    const { error } = collect();
-    $('.error', form).textContent = error;
-    if (error) return;
-    if ('drop' in b.dataset) { points.splice(Number(b.dataset.drop), 1); draw(); return; }
-    if (points.length >= 31) { $('.error', form).textContent = t`Mehr als 31 Punkte kann die Leuchte nicht speichern.`; return; }
-    // In die größte Lücke der Beleuchtungszeit, auf der bisherigen Linie
-    const lit = L.litSpan(lampChannels(points)) ?? { from: 0, to: L.DAY };
-    let at = 0;
-    for (let i = 1; i < points.length; i++) if (points[i][0] > lit.from && points[i - 1][0] < lit.to && (!at || points[i][0] - points[i - 1][0] > points[at][0] - points[at - 1][0])) at = i;
-    const min = Math.floor((points[at - 1][0] + points[at][0]) / 2);
-    if (min === points[at - 1][0]) return;
-    points.splice(at, 0, [min, ...lampChannels(points).map((c) => Math.round(L.valueAt(c.p, min)))]);
-    draw(at);
-  };
+  curve = curveEditor($('.curve', form), prog.points);
+  $('[data-back]', form).onclick = cancel;
   if (form.elements.from) form.elements.from.onchange = (ev) => {
     const o = saved[Number(ev.target.value)];
-    points = (ev.target.value ? o.points : SAMPLE).map((x) => [...x]);
+    curve.set(ev.target.value ? o.points : SAMPLE);
     form.elements.level.value = ev.target.value ? o.level : prog.level;
-    draw();
   };
-  draw();
 }
 
 /** Was op an einer Leuchte bewirkt: {op} mit dem Platz dieser Leuchte oder {error} */
@@ -1953,6 +2040,7 @@ async function confirmProgram(ids, mainId, main, op, back) {
   const curve = op.kind !== 'select' && !levelOnly;
   openSheet(t`Wirklich ändern?`, `<ul class="log plain">${plans.map((p) => `<li><span>${esc(p.d.name)}<span class="${p.op ? '' : 'off'} small">${p.op ? what(p) : `${t`Bleibt unverändert.`} ${p.error}`}</span></span></li>`).join('')}</ul>
     ${curve ? lightChart(lampChannels(op.points), Direct.isProgram(main) ? lampChannels(main.points) : []) : ''}
+    ${curve && Direct.isProgram(main) ? `<p class="muted small">${t`Gestrichelt: der bisherige Verlauf.`}</p>` : ''}
     ${ready.length && op.kind === 'select' ? `<p class="note warn small">${t`Wie hell dieses Programm ist, zeigt die Leuchte erst, wenn es läuft. Sieh danach nach, ob es zu deinen Korallen passt.`}</p>` : ''}
     ${ready.length && more >= 1 ? `<p class="note warn small"><b>${t`Etwa ${fmt(more, 0)} % mehr Licht am Tag als bisher.`}</b> ${t`Zu viel Licht auf einmal kann Korallen schaden. Steigere es lieber in kleinen Schritten über Wochen.`}</p>` : ''}
     ${ready.length && op.kind === 'create' ? `<p class="muted small">${t`Beim Anlegen kann die Leuchte einige Sekunden dunkel sein. Das bisherige Programm bleibt gespeichert.`}</p>` : ''}

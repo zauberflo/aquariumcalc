@@ -133,10 +133,11 @@ export const HELP_EN = {
   'Du musst gerade nichts tun': 'Nothing to do right now',
   'Die letzte Messung von KH oder Calcium war {0}.': 'The last KH or calcium test was {0}.',
   'Ich will das Programm meiner Reef Flare ändern': 'I want to change my Reef Flare’s program',
-  'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome, on the same Wi-Fi as the light.',
+  'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie die Leuchte. Am iPhone geht es nicht.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome on a computer or Android, on the same Wi-Fi as the light. It doesn’t work on iPhone.',
   'Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.': 'Tap the light, then “Change the light’s programs”.',
   'Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.': 'Under “Also change”, choose other lights that should run the same way.',
-  'Tippe ein anderes Programm an oder nimm „Gesamtstärke ändern“, „Programm bearbeiten“, „Programm kopieren“ oder „Neues Programm“.': 'Tap another program, or use “Change overall intensity”, “Edit program”, “Copy program” or “New program”.',
+  'Tippe in der Kurve auf einen Punkt und stell darunter Uhrzeit und Kanäle ein. Du kannst Punkte auch ziehen, mit „Punkt hinzufügen“ ergänzen und mit „Punkt löschen“ entfernen. Tippe dann auf „Weiter zur Rückfrage“.': 'Tap a point on the curve and set its time and channels below. You can also drag points, add one with “Add point” or remove one with “Delete point”. Then tap “Review the change”.',
+  'Du kannst auch ein anderes Programm antippen oder „Programm kopieren“ und „Neues Programm“ nehmen.': 'You can also tap another program, or use “Copy program” and “New program”.',
   'Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.': 'Compare old and new when asked. The light only changes once you say yes.',
   'Ändere Licht in kleinen Schritten, sonst können Korallen Schaden nehmen. Mit „Zurück zum vorherigen Stand“ machst du die letzte Änderung rückgängig.': 'Change light in small steps, or corals may be harmed. “Go back to the previous version” undoes the last change.',
 };
