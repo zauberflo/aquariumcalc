@@ -104,3 +104,23 @@ test('Werte: Jeder steht in genau einer Gruppe', () => {
   assert.deepEqual(flat(I.GROUPS), I.KEYS.toSorted());
   for (const k of R.EXTRA_KEYS) if (I.ELEMENTS[k] && k !== 'si') assert.equal(I.ELEMENTS[k].unit, R.EXTRA[k].unit, k);
 });
+
+test('Empfohlener Bereich gilt auch für KH und Calcium und lässt sich ändern', () => {
+  const s = cleanSettings({ ranges: { kh: [7, 8] } });
+  assert.deepEqual(s.ranges, { kh: [7, 8] });
+  assert.equal(R.rating('kh', 8.5, s), 1);
+  assert.equal(R.rating('ca', 350, s), -1);
+  assert.equal(R.rating('ca', 420, s), 0);
+});
+
+test('Skala: Bereich in der Mitte, Ausreißer bleiben am Rand', () => {
+  const s = cleanSettings({});
+  const g = R.gauge('mg', 1325, s);
+  assert.ok(Math.abs(g.at - 50) < 1e-9 && g.from < g.at && g.at < g.to);
+  assert.deepEqual(g.zones.map(([, , l]) => l), [2, 1, 0, 1, 2]);
+  assert.deepEqual([1325, 1240, 1450, 1100, 1600].map((v) => R.level('mg', v, s)), [0, 1, 1, 2, 2]);
+  assert.equal(R.level('po4', 0, s), 1);
+  assert.equal(R.gauge('mg', 5000, s).at, 100);
+  assert.equal(R.gauge('mg', 500, s).at, 0);
+  assert.equal(R.gauge('no2', 0, s).from, 0); // Bereich ab null beginnt am linken Rand
+});

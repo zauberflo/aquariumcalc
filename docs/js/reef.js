@@ -44,11 +44,32 @@ export const EXTRA_GROUPS = [
 export const EXTRA_KEYS = Object.keys(EXTRA);
 export const info = (p) => PARAMS[p] ?? EXTRA[p];
 
-export const rangeOf = (p, s) => s.ranges?.[p] ?? EXTRA[p].range;
+// Üblicher Bereich für KH und Calcium. Nur zur Anzeige, die Dosierung rechnet mit dem Wunschwert.
+export const MAIN_RANGES = { kh: [6.5, 8.5], ca: [360, 450] };
+export const RANGE_KEYS = ['kh', 'ca', ...EXTRA_KEYS];
+export const rangeOf = (p, s) => s.ranges?.[p] ?? MAIN_RANGES[p] ?? EXTRA[p].range;
 /** -1 = zu niedrig, 0 = im Bereich, 1 = zu hoch */
 export function rating(p, value, s) {
   const [lo, hi] = rangeOf(p, s);
   return value < lo ? -1 : value > hi ? 1 : 0;
+}
+
+/** 0 = im Bereich, 1 = knapp daneben (bis zur halben Breite des Bereichs), 2 = deutlich daneben */
+export function level(p, value, s) {
+  const [lo, hi] = rangeOf(p, s);
+  const near = (hi - lo) / 2;
+  return rating(p, value, s) === 0 ? 0 : value >= lo - near - 1e-9 && value <= hi + near + 1e-9 ? 1 : 2;
+}
+/** Skala mit dem empfohlenen Bereich in der Mitte; Rückgabe in Prozent. zones = [Anfang, Ende, Stufe wie level()] */
+export function gauge(p, value, s) {
+  const [lo, hi] = rangeOf(p, s);
+  const from = Math.max(0, lo - (hi - lo));
+  const to = hi + (hi - lo);
+  const pos = (v) => Math.min(100, Math.max(0, ((v - from) / (to - from)) * 100));
+  const near = (hi - lo) / 2;
+  const cuts = [0, pos(lo - near), pos(lo), pos(hi), pos(hi + near), 100];
+  const zones = [2, 1, 0, 1, 2].map((l, i) => [cuts[i], cuts[i + 1], l]).filter(([a, b]) => b > a);
+  return { from: pos(lo), to: pos(hi), at: pos(value), zones };
 }
 
 // --- Salinität --------------------------------------------------------
