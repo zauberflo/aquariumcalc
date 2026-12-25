@@ -24,7 +24,7 @@ export const ELEMENTS = {
   f: E('Fluor', 'F', 'mg/l', 0.9, 1.6, 'Fluorid', 'Fluoride', 'Fluorine'),
   no3: E('Nitrat', 'NO3', 'mg/l', 1, 10, 'Nitrate'),
   no2: E('Nitrit', 'NO2', 'mg/l', 0, 0.1, 'Nitrite'),
-  po4: E('Phosphat', 'PO4', 'mg/l', 0.02, 0.1, 'Phosphate', 'Orthophosphat', 'Orthophosphate'),
+  po4: E('Phosphat', 'PO4', 'mg/l', 0.02, 0.1, 'Phosphate', 'Orthophosphat', 'Orthophosphate', 'Gesamtphosphat'),
   p: E('Phosphor', 'P', 'µg/l', 6, 35, 'Phosphorus'),
   i: E('Jod', 'I', 'µg/l', 50, 80, 'Iod', 'Iodine'),
   li: E('Lithium', 'Li', 'µg/l', 150, 350),
@@ -76,7 +76,8 @@ export function rate(key, value, s) {
 
 // Diese Werte dürfen in den Verlauf der eigenen Messungen. KH und Calcium bewusst nicht: Sie steuern die
 // Dosierempfehlung, und ein Laborwert zwischen zwei Heimtests würde sie verfälschen.
-const TO_LOG = { mg: 1, k: 1, sr: 1, b: 1, i: 1, si: 0.001 };
+// Labore geben Silicium (Si) in µg/l an, der Verlauf führt Silikat (SiO2) in mg/l: Molmassen 60,084 / 28,086.
+const TO_LOG = { mg: 1, k: 1, sr: 1, b: 1, i: 1, si: 0.0021393 };
 export const asMeasurements = (values, date, entries) => Object.entries(TO_LOG)
   .filter(([k]) => values[k] !== undefined && !entries.some((e) => e.type === 'm' && e.param === k && e.date === date))
   .map(([k, f]) => ({ type: 'm', param: k, date, value: Number((values[k] * f).toPrecision(6)) }));
@@ -89,6 +90,7 @@ export const LAB_NAMES = LABS.map(([name]) => name);
 const NUM = String.raw`\d+(?:[.,]\d+)?`;
 const UNIT = String.raw`(?:mg|[µμu]g|ng|g)\s?\/\s?(?:[lL]|kg)\b|ppm\b|ppb\b|°?\s?dKH|psu\b|‰`;
 const NONE = String.raw`n\.\s?n\.?|n\.\s?d\.?|\bnn\b|\bnd\b|nicht nachweisbar|not detect\w*|< ?LOD|unter der Nachweis\w*|below detection\w*`;
+const UNMEASURED = 'nicht gemessen|nicht bestimmt|not measured|not analy[sz]ed';
 const SUB = { '₀': 0, '₁': 1, '₂': 2, '₃': 3, '₄': 4 };
 const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -102,18 +104,32 @@ const LABELS = KEYS.map((key) => {
   };
 });
 
+// Zwischenüberschrift mit der Einheit für alle Zeilen darunter, z. B. „MAKRONÄHRSTOFFE in mg/Liter“
+const HEADING = /(?<=^|¶ )[^¶\d]*\bin ((?:mg|[µμu]g|ng) ?\/ ?l|ppm|ppb)(?:iter|itre)?(?= ¶|\s*$)/giu;
+
+const unitIn = (s) => s.match(new RegExp(UNIT, 'iu'))?.[0].toLowerCase().replaceAll(' ', '').replace('μ', 'µ').replace(/^ug/, 'µg');
+
+/** Hoch- und tiefgestellte Ziffern gehören zur Formel, nicht zum Messwert: „SO 4 2 2700“, „PO43-tot.“ */
+const joinFormulas = (s) => s
+  .replace(/\b(SO ?4 ?2|PO ?4 ?3) ?[-–]/g, (m) => `${m.slice(0, 2)}4 `)
+  .replace(/\bSO 4 2(?= \d)/g, 'SO4').replace(/\bPO 4 3(?= \d)/g, 'PO4')
+  .replace(/\b(SO|PO|NO|SiO) ([234])(?= )/g, '$1$2');
+
 const toNumber = (s) => Number(s.replace(',', '.'));
 
-function readValue(segment, key, refFirst) {
+function readValue(segment, key, refFirst, sectionUnit) {
   const el = ELEMENTS[key];
   let s = segment.slice(0, 160);
-  const unit = s.match(new RegExp(UNIT, 'iu'))?.[0].toLowerCase().replaceAll(' ', '').replace('μ', 'µ').replace(/^ug/, 'µg');
+  // Unter einer Überschrift mit Einheit zählt nur die eigene Zeile, sonst gälte die Einheit späterer Zeilen
+  const unit = sectionUnit ? unitIn(s.split('¶')[0]) ?? sectionUnit : unitIn(s);
+  s = s.replace(/\b(?:SO4|PO4|NO3|NO2|SiO2)\b/g, ' ');
   s = s.replace(new RegExp(UNIT, 'giu'), ' ');
   if (refFirst) { // zuerst steht der Sollbereich
     s = s.replace(new RegExp(`${NUM}(?:\\s*[-–]\\s*${NUM})+|[<≤]\\s*${NUM}|${NUM}`, 'u'), ' ');
   }
-  const hit = s.match(new RegExp(`(${NONE})|([<≤]?)\\s*(${NUM})`, 'iu'));
-  if (!hit || hit.index > 60) return null;
+  const hit = s.match(new RegExp(`(${NONE})|([<≤]?)\\s*(${NUM})|${UNMEASURED}`, 'iu'));
+  if (!hit || hit.index > 60 || !(hit[1] || hit[3])) return null;
+  if (/^\s*ml\b/i.test(s.slice(hit.index + hit[0].length))) return null; // Dosiermenge, kein Messwert
   if (hit[1] || hit[2]) return 0; // nicht nachweisbar oder unter der Nachweisgrenze
   let v = toNumber(hit[3]);
   if (el.unit === 'µg/l') {
@@ -154,16 +170,21 @@ function tableToText(rows) {
 export function parseReport(raw, { today, csv = false } = {}) {
   let text = csv ? tableToText(parseCsv(raw)) : raw;
   text = text.replace(/[₀-₄]/g, (c) => SUB[c]).replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, ' ¶ ');
+  text = joinFormulas(text);
   const refFirst = /(soll|referenz|reference|setpoint|target|optimal)\S*[\s|¶]+(?:\S+[\s|¶]+){0,2}(messwert|gemessen|ergebnis|measured|result|ihr wert|your value)/i.test(text)
     && !/(messwert|gemessen|ergebnis|measured|result|ihr wert|your value)\S*[\s|¶]+(?:\S+[\s|¶]+){0,3}(soll|referenz|reference|setpoint|target|optimal)/i.test(text);
   const marks = LABELS.flatMap(({ key, word, sym }) => [word, sym].filter(Boolean)
     .flatMap((re) => [...text.matchAll(re)].map((m) => ({ key, at: m.index, end: m.index + m[0].length }))))
     .sort((a, b) => a.at - b.at);
+  const headings = [...text.matchAll(HEADING)].map((m) => ({ at: m.index, end: m.index + m[0].length, unit: unitIn(m[1]) }))
+    .filter((h) => !marks.some((m) => m.at >= h.at && m.at < h.end));
   const values = {};
   marks.forEach((m, i) => {
     if (values[m.key] !== undefined) return; // der erste Treffer zählt, danach folgt oft Osmosewasser
     const next = marks.slice(i + 1).find((n) => n.key !== m.key);
-    const v = readValue(text.slice(m.end, next?.at), m.key, refFirst);
+    const heading = headings.find((h) => h.at >= m.end);
+    const section = headings.findLast((h) => h.end <= m.at);
+    const v = readValue(text.slice(m.end, Math.min(next?.at ?? text.length, heading?.at ?? text.length)), m.key, refFirst, section?.unit);
     if (v !== null) values[m.key] = v;
   });
   return { date: findDate(text, today), lab: LABS.find(([, re]) => re.test(raw))?.[0] ?? '', values };

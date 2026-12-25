@@ -35,6 +35,42 @@ test('ICP: CSV zeilenweise und mit Elementen als Spalten', () => {
   assert.deepEqual(wide.values, { ca: 420, mg: 1310, k: 395, sr: 8, b: 4.5, li: 180, ba: 10 });
 });
 
+// Aufbau wie im PDF von Fauna Marin, Werte erfunden
+test('ICP: Einheit in der Überschrift, gestellte Ziffern, „nicht gemessen“ und Dosiertabelle', () => {
+  const r = parseReport(`Entnahmedatum: 03.11.2026\nProbeneingang: 09.11.2026
+MAKROELEMENTE UND HALOGENE in mg/Liter
+gemessen Referenzbereich
+-
+Sulfat SO 4 2 2345 2550 - 2700 - 2850
+Iod (Gesamtiod, ICP-OES) I 0,071 0,055 - 0,065 - 0,080
+MAKRONÄHRSTOFFE in mg/Liter
+gemessen Referenzbereich
+Phosphor (ICP-OES) P 0,021 0,006 - max. 0,060
+Gesamtphosphat (berechnet) PO 4 3 - tot. 0,064 0,02 - 0,18
+Silicium Si 0,15 0,1 - 0,2
+Silikat (berechnet) SiO 2 0,32 0,2 - 0,4
+Dynamic Elements in μg/Liter
+gemessen Referenzbereich
+Zink Zn 0,9 3 - 5,5 - 8
+Vanadium V nicht gemessen
+Zirkonium Zr 1,2 n.n. - 2,2
+Rubidium Rb nicht gemessen
+Thallium Tl nicht gemessen
+Messwerte
+Uran U nicht gemessen
+2 / 3
+ORGANIKFAKTOREN
+NPOC (mg/l) C nicht gemessen
+TRACE V 6,0 ml 3 Tage 2,0 ml/Tag 3`, opt);
+  assert.equal(r.date, '2026-11-03');
+  assert.deepEqual(r.values, { so4: 2345, i: 71, p: 21, po4: 0.064, si: 150, zn: 0.9, zr: 1.2 });
+});
+
+test('ICP: Formeln neben dem Namen zählen nicht als Wert', () => {
+  assert.deepEqual(parseReport('Sulfat SO42- 2600 mg/l\nPhosphat PO₄ 0,05 mg/l\nNitrat NO3 mg/l 4,2\nNitrit NO 2 - 0,01 mg/l', opt).values,
+    { so4: 2600, po4: 0.05, no3: 4.2, no2: 0.01 });
+});
+
 test('ICP: Fließtext ergibt keine Werte', () => {
   assert.deepEqual(parseReport('I think As we said, Calcium is important. Bor und Jod auch.', opt).values, {});
 });
@@ -44,7 +80,7 @@ test('ICP: Bewertung, Übernahme und Speichern', () => {
   assert.equal(rate('cu', 13, DEFAULTS), 2);
   assert.equal(rate('mg', 1200, DEFAULTS), -1);
   const list = asMeasurements({ ca: 420, kh: 7, mg: 1300, si: 150, k: 400 }, '2026-12-01', [{ type: 'm', param: 'k', date: '2026-12-01' }]);
-  assert.deepEqual(list.map((e) => [e.param, e.value]), [['mg', 1300], ['si', 0.15]]);
+  assert.deepEqual(list.map((e) => [e.param, e.value]), [['mg', 1300], ['si', 0.320895]]);
   const e = cleanEntry({ id: 'i:1', type: 'i', param: 'doc', date: '2026-12-01', value: 2, data: { lab: 'X', values: { ca: 420, boese: 1, mg: 'x' } } });
   assert.deepEqual(e.data, { lab: 'X', values: { ca: 420 } });
   for (const el of Object.values(ELEMENTS)) assert.ok(el.range[0] < el.range[1]);
