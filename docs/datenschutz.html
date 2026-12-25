@@ -21,6 +21,7 @@
 <li>Ohne Profil und Google Drive bleiben deine Einträge und Fotos auf deinem Gerät.</li>
 <li>Mit einem Profil werden deine Aquarien auf dem Gerät verschlüsselt und dann in Frankfurt gespeichert. Der Schlüssel liegt beim Profil. Der Betreiber könnte sie deshalb technisch lesen.</li>
 <li>Fotos gehen nie an den Betreiber. Wenn du es einrichtest, liegen sie in deinem eigenen Google Drive.</li>
+<li>Verbindest du Geräte, liegen deren Messwerte 40 Tage unverschlüsselt beim Dienst des Betreibers, aber ohne Namen und ohne dein Profil.</li>
 <li>Dein Profil kannst du jederzeit selbst in der App löschen.</li>
 </ul>
 
@@ -31,7 +32,7 @@
 <p>AquaCalc liegt bei GitHub Pages (GitHub, Inc., USA). Beim Öffnen erfährt GitHub technische Daten des Aufrufs, vor allem IP-Adresse, Zeitpunkt und Browserkennung. GitHub speichert die IP-Adresse nach eigenen Angaben aus Sicherheitsgründen. Der Betreiber von AquaCalc bekommt davon keine Protokolle. Rechtsgrundlage ist das berechtigte Interesse, die App sicher bereitzustellen (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
 <h2>Daten auf deinem Gerät</h2>
-<p>Aquarien, Messwerte, Dosierungen, Tiere, Aufgaben, Notizen, ICP-Berichte, Leuchteneinstellungen, Fotos und Einstellungen liegen im Speicher deines Browsers. Dazu kommen, falls eingerichtet, die Schlüssel zu Profil und Google Drive sowie eine Kopie der App, damit sie ohne Internet läuft. Ohne diese Speicherung funktioniert AquaCalc nicht. Sie bleibt, bis du die Daten im Setup oder die Websitedaten im Browser löschst. Fotos werden beim Hinzufügen verkleinert. Aufnahmeort und andere Metadaten werden dabei entfernt. ICP-Berichte liest AquaCalc auf dem Gerät aus.</p>
+<p>Aquarien, Messwerte, Dosierungen, Tiere, Aufgaben, Notizen, ICP-Berichte, Geräte, Leuchteneinstellungen, Fotos und Einstellungen liegen im Speicher deines Browsers. Dazu kommen, falls eingerichtet, die Schlüssel zu Profil und Google Drive sowie eine Kopie der App, damit sie ohne Internet läuft. Ohne diese Speicherung funktioniert AquaCalc nicht. Sie bleibt, bis du die Daten im Setup oder die Websitedaten im Browser löschst. Fotos werden beim Hinzufügen verkleinert. Aufnahmeort und andere Metadaten werden dabei entfernt. ICP-Berichte liest AquaCalc auf dem Gerät aus.</p>
 
 <h2>Profil</h2>
 <p>Ein Profil ist freiwillig. Gesichert werden alle deine Aquarien mit Einträgen und Einstellungen, aber keine Fotos. Alles wird auf dem Gerät verschlüsselt und bei Cloud Firestore gespeichert, einem Dienst von Google, am Standort Frankfurt. Google sieht dabei IP-Adressen, Zeitpunkte sowie Anzahl und Größe der Datensätze. Rechtsgrundlage ist die Bereitstellung dieser Funktion (Art. 6 Abs. 1 lit. b DSGVO).</p>
@@ -54,14 +55,19 @@
 <p>Dein Gerät bereitet die Mitteilungen im Voraus vor und verschlüsselt sie. Der Mitteilungsdienst speichert die Empfangsadresse, die verschlüsselten Mitteilungen, ihre Sendezeiten, den Zeitpunkt der letzten Meldung deines Geräts und welche Geräte zusammengehören. <b>Deine Aufgaben und dein Profil kennt er nicht</b>, nur dein Gerät kann die Mitteilungen lesen. Cloudflare verarbeitet beim Aufruf außerdem deine IP-Adresse, der Betreiber zeichnet sie nicht auf.</p>
 <p>Schaltest du die Mitteilungen in AquaCalc aus, löscht der Dienst alles zu diesem Gerät. Meldet sich ein Gerät 400 Tage lang nicht, wird es ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Hattest du Mitteilungen früher über dein Google Sheet eingeschaltet, meldet AquaCalc dein Gerät dort beim Trennen ab.</p>
 
+<h2>Messwerte deiner Geräte</h2>
+<p>Das ist freiwillig. Legst du für ein Gerät eine Verbindung an, bekommt es eine geheime Adresse beim Dienst des Betreibers, der auch die Mitteilungen verschickt. An diese Adresse sendet dein Home Assistant die Messwerte, zum Beispiel die Wassertemperatur, und AquaCalc holt sie dort ab.</p>
+<p>Gespeichert werden die Messwerte je Stunde, der Zeitpunkt der letzten Sendung und wann die App sie zuletzt abgeholt hat. Sie sind nicht verschlüsselt, <b>der Betreiber könnte sie also lesen</b>. Name, Profil, Aquarium und Art des Geräts kennt der Dienst nicht. Cloudflare verarbeitet beim Senden und Abholen die IP-Adresse, der Betreiber zeichnet sie nicht auf.</p>
+<p>Messwerte werden nach 40 Tagen gelöscht. Trennst du die Verbindung oder löschst du das Gerät, löscht der Dienst alles dazu. Holt die App 400 Tage lang nichts ab, wird die Verbindung ebenfalls gelöscht. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
+
 <h2>Übermittlung in die USA</h2>
-<p>Google verarbeitet Daten für Firestore und Firebase Authentication im Auftrag des Betreibers, Cloudflare für die Mitteilungen. Bei Google, Cloudflare und GitHub können Daten in die USA gelangen. Google und Cloudflare sind nach eigenen Angaben nach dem Datenschutzrahmen EU-USA zertifiziert. Mehr dazu bei <a href="https://firebase.google.com/support/privacy?hl=de" rel="noopener noreferrer">Firebase</a>, <a href="https://policies.google.com/privacy?hl=de" rel="noopener noreferrer">Google</a>, <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noopener noreferrer">Cloudflare</a> und <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub</a>.</p>
+<p>Google verarbeitet Daten für Firestore und Firebase Authentication im Auftrag des Betreibers, Cloudflare für die Mitteilungen und die Messwerte deiner Geräte. Bei Google, Cloudflare und GitHub können Daten in die USA gelangen. Google und Cloudflare sind nach eigenen Angaben nach dem Datenschutzrahmen EU-USA zertifiziert. Mehr dazu bei <a href="https://firebase.google.com/support/privacy?hl=de" rel="noopener noreferrer">Firebase</a>, <a href="https://policies.google.com/privacy?hl=de" rel="noopener noreferrer">Google</a>, <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noopener noreferrer">Cloudflare</a> und <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub</a>.</p>
 
 <h2>Deine Rechte</h2>
 <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Einer Verarbeitung aus berechtigtem Interesse kannst du widersprechen. Einwilligungen kannst du jederzeit für die Zukunft widerrufen. Schreib dafür an die Adresse oben. Eine Kopie deiner Daten bekommst du auch selbst: im Setup unter „Sicherung speichern“. Du kannst dich außerdem bei einer Datenschutzbehörde beschweren, in Österreich bei der <a href="https://www.dsb.gv.at/" rel="noopener noreferrer">Datenschutzbehörde</a> in Wien, sonst in dem Land, in dem du wohnst.</p>
 <p>Du musst keine Daten angeben. Ohne E-Mail-Adresse gibt es aber kein Profil. Entscheidungen über dich trifft AquaCalc nicht automatisch.</p>
 
-<p class="muted small">Stand: 24. Dezember 2026</p>
+<p class="muted small">Stand: 25. Dezember 2026</p>
 </main>
 </body>
 </html>

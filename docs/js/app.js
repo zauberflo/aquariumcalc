@@ -18,6 +18,9 @@ import { createViewer, growthPair, span } from './viewer.js';
 import { takenOn } from './exif.js';
 import { createAccountUi, privacyPage } from './account-ui.js';
 import * as D from './dosing.js';
+import * as G from './devices.js';
+import * as Feed from './feed.js';
+import { pushUrl } from './firebase-config.js';
 
 const { PARAMS, DOSED } = C;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -101,6 +104,11 @@ function demoData() {
   doc('a', -200, 1, { name: 'Acropora millepora', art: 'acropora-millepora', group: 'coral', note: '', gone: '' });
   doc('i', -90, 6, { lab: t`Beispiellabor`, values: { ca: 418, mg: 1320, k: 402, i: 61, zn: 6, cu: 2.1 } });
   doc('i', -15, 10, { lab: t`Beispiellabor`, values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
+  const device = (data) => doc('g', -60, 0, { host: '', note: '', sensors: {}, key: '', ...data });
+  device({ maker: 'reeffactory', model: 'Thermo Control', name: 'Thermo Control', key: 'd'.repeat(64), sensors: { temp: 'sensor.thermo_control_temperature' } });
+  device({ maker: 'reeffactory', model: 'Reef Flare Pro L', name: 'Reef Flare Pro' });
+  const hour = Math.floor(Date.now() / 36e5);
+  Feed.preset('d'.repeat(64), { state: 'ok', at: Date.now(), hours: [[25.1, 5], [25.6, 0]].map(([v, back]) => ({ param: 'temp', hour: hour - back, n: 4, sum: v * 4, lo: v - 0.1, hi: v, last: v, at: Date.now() - back * 36e5 - 24e4 })) });
   const curve = (list) => list.map(([k, v]) => ({ k, p: [[0, 0], [600, 0], [720, v], [1140, v], [1260, v / 10], [1320, 0], [1440, 0]] }));
   doc('l', -120, 7, { name: 'Reef Flare Pro', level: 60, channels: curve([['uv', 60], ['violet', 60], ['indigo', 70], ['blue', 70], ['green', 10], ['red', 5], ['white', 25]]) });
   doc('l', -30, 7, { name: 'Reef Flare Pro', level: 70, channels: curve([['uv', 80], ['violet', 80], ['indigo', 90], ['blue', 85], ['green', 10], ['red', 5], ['white', 15]]) });
@@ -136,9 +144,9 @@ const views = {
     const ranges = `<div class="seg wide" role="group" aria-label="${t`Zeitraum`}">${[[30, t`30 Tage`], [90, t`90 Tage`], [0, t`Alles`]]
     .map(([n, l]) => `<button data-act="range" data-n="${n}" aria-pressed="${range === n}">${l}</button>`).join('')}</div>`;
     const from = range ? C.addDays(C.today(), -range) : '';
-    const all = store.entries.filter((e) => e.date >= from && !['a', 'r'].includes(e.type));
+    const all = store.entries.filter((e) => e.date >= from && !['a', 'r', 'g'].includes(e.type));
     if (histTab === 'values') return tabs + ranges + valueCharts(all);
-    const list = all.filter((e) => LOG_KINDS[logKind].includes(e.type));
+    const list = all.filter((e) => LOG_KINDS[logKind].includes(e.type) && !e.auto); // Tagesmittel der Geräte stehen nur im Verlauf
     const order = { m: 0, x: 1, d: 2, i: 3, n: 4, l: 5 };
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
@@ -184,6 +192,7 @@ const views = {
   }).join('') || `<p class="muted">${t`Noch keine Tiere eingetragen.`}</p>`}
         ${gone.length ? `<details data-key="gone"><summary>${t`Nicht mehr im Becken (${gone.length})`}</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
         <div class="btns"><button class="btn soft" data-act="animal">${t`Tier eintragen`}</button><button class="btn soft" data-act="catalog">${t`Artenkatalog`}</button></div></section>
+      ${gadgetCard(list)}
       ${lightCard(list)}
       ${growthCard(list)}
       ${photoCard()}
@@ -515,6 +524,7 @@ function askDeleteTank(id) {
     <button type="button" class="btn soft" data-act="backup">${t`Vorher sichern`}</button><button class="btn danger">${t`Endgültig löschen`}</button>`, () => {
     const name = tankName(tank.store);
     forgetRemind(tank.store);
+    if (!demo) tank.store.entries.filter((e) => e.type === 'g' && e.data.key).forEach((e) => Feed.drop(e.data.key));
     account.forget(tank.uid);
     try { tanks.remove(id); } catch { return t`Löschen fehlgeschlagen.`; }
     showTank();
@@ -1489,6 +1499,7 @@ function openLight(id) {
     <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
   watchLight(d.channels);
 }
+let lampName; // vom Gerät vorgegebener Name der Leuchte
 const openLightImport = () => openSheet(t`Einstellung hinterlegen`, `<p>${t`Exportiere die Einstellung in der App oder auf der Website deiner Leuchte und wähle die Datei hier aus.`}</p>
     <button type="button" class="btn" data-act="lightfile">${t`Exportdatei auswählen`}</button>
     <button type="button" class="btn soft" data-act="lightmanual">${t`Von Hand eintragen`}</button>
@@ -1507,7 +1518,7 @@ function pickLight() {
     try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { fail(t`Die Datei ließ sich nicht lesen.`); return; }
     if (!sheet.open) return;
     const read = L.parseLight(new TextDecoder().decode(bytes));
-    openLightForm({ ...read, file: { name: file.name, data: toB64(bytes) } });
+    openLightForm({ ...read, name: lampName, file: { name: file.name, data: toB64(bytes) } });
   };
   i.click();
 }
@@ -1524,7 +1535,7 @@ function openLightForm(d, e) {
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
     ${field(t`Leuchte`, 'name', name, t`mit Platz, wenn du mehrere hast`, 'text').replace('<input', '<input list="lamps"')}
-    <datalist id="lamps">${all.map((x) => `<option value="${esc(x[0].data.name)}"></option>`).join('')}</datalist>
+    <datalist id="lamps">${[...new Set([...all.map((x) => x[0].data.name), ...store.entries.filter((x) => x.type === 'g' && G.isLight(x.data)).map((x) => x.data.name)])].map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>
     <label class="field"><span>${t`Eingestellt am`}</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
     ${field(t`Gesamtstärke`, 'level', input(d.level), t`%, falls eingestellt`)}
     ${read ? '' : `<fieldset class="values"><legend>${t`Tagesablauf`}</legend><div class="pair">${time(t`Licht an`, 'a', 0, '10:00')}${time(t`Volle Stärke ab`, 'b', 1, '12:00')}${time(t`Volle Stärke bis`, 'c', 2, '19:00')}${time(t`Licht aus`, 'd', 3, '21:00')}</div></fieldset>
@@ -1562,6 +1573,162 @@ function openLightForm(d, e) {
       twin ? t`Einstellung dieses Tages ersetzt` : t`Einstellung gespeichert`) ? '' : FAIL;
   });
   if (read) watchLight(d.channels);
+}
+
+// --- Geräte -----------------------------------------------------------
+const gadget = (id) => store.entries.find((e) => e.type === 'g' && e.id === id);
+const outLink = (url, label) => `<a class="btn soft" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+function agoMs(at) {
+  const min = Math.max(0, Math.round((Date.now() - at) / 6e4));
+  return min < 1 ? t`gerade eben` : min < 60 ? t`vor ${min} Min.` : min < 2880 ? t`vor ${Math.round(min / 60)} Std.` : t`vor ${Math.round(min / 1440)} Tagen`;
+}
+const STALE = 36e5; // älter ist kein aktueller Wert mehr
+const withUnit = (p, v) => `${p === 'temp' || p === 'sal' ? '' : `${shortName(p)} `}${val(p, v)}${R.info(p).unit ? ` ${R.info(p).unit}` : ''}`;
+/** Eine Zeile zum Stand eines Geräts, leer ohne Verbindung */
+function gadgetState(d) {
+  if (!d.key) return '';
+  const s = Feed.stateOf(d.key);
+  if (!s) return `<span class="muted small">${t`Werte werden geholt …`}</span>`;
+  const now = G.latest(s.hours, Date.now());
+  const have = G.FEED.filter((p) => now[p]);
+  if (!have.length) return `<span class="muted small">${s.state === 'offline' ? t`Werte gerade nicht abrufbar` : t`Noch keine Werte angekommen`}</span>`;
+  const at = Math.max(...have.map((p) => now[p].at));
+  return `<span class="small">${have.map((p) => `<b class="${LEVELS[R.level(p, now[p].value, store.settings)]}">${withUnit(p, now[p].value)}</b>`).join(' · ')}
+    <span class="${Date.now() - at > STALE ? 'off' : 'muted'}">${agoMs(at)}</span></span>`;
+}
+function gadgetCard(list) {
+  const row = (e) => `<li><button data-act="gadget" data-id="${esc(e.id)}"><span>${esc(e.data.name)}${e.data.model && e.data.model !== e.data.name ? `<span class="muted small">${esc(e.data.model)}</span>` : ''}${gadgetState(e.data)}</span></button></li>`;
+  const all = G.byMaker(list);
+  return `<section class="card stack"><h2>${t`Geräte`}</h2>
+    ${all.map(([id, own]) => `<div><h3>${G.MAKERS[id].name}</h3><ul class="log plain">${own.map(row).join('')}</ul></div>`).join('')
+    || `<p class="muted">${t`Lege Temperatursteuerung, Controller oder Leuchten an. Messwerte kommen auf Wunsch automatisch über Home Assistant.`}</p>`}
+    <div class="btns"><button class="btn soft" data-act="gadgetnew">${t`Gerät anlegen`}</button></div></section>`;
+}
+const openMakers = () => openSheet(t`Hersteller wählen`, `<ul class="log plain">${Object.entries(G.MAKERS).map(([id, m]) => `<li><button type="button" data-act="gadgetnew" data-maker="${id}"><span>${m.name}<span class="muted small">${m.models.slice(0, 4).join(', ')}</span></span></button></li>`).join('')}</ul>`);
+function openGadgetForm(maker, e) {
+  const m = G.MAKERS[maker];
+  const d = e?.data ?? {};
+  openSheet(e ? t`Gerät ändern` : m.name, `${field(t`Gerät`, 'model', d.model ?? '', t`auswählen oder eintippen`, 'text').replace('<input', '<input list="models"')}
+    <datalist id="models">${m.models.map((x) => `<option value="${x}"></option>`).join('')}</datalist>
+    ${field(t`Eigener Name`, 'name', d.name && d.name !== d.model ? d.name : '', t`freiwillig`, 'text')}
+    ${field(t`IP-Adresse`, 'host', d.host ?? '', t`freiwillig, z. B. 192.168.1.20`, 'text')}
+    <label class="field"><span>${t`Notiz`}</span><textarea name="note" rows="2" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
+    const [model, name, host, note] = ['model', 'name', 'host', 'note'].map((k) => f.elements[k].value.trim());
+    if (!model && !name) return t`Bitte das Gerät oder einen Namen eintragen.`;
+    if (host && !G.cleanHost(host)) return t`Die IP-Adresse ist ungültig. Beispiel: 192.168.1.20`;
+    const id = e?.id ?? `g:${crypto.randomUUID()}`;
+    // Schlüssel und Messfühler frisch lesen: Sie können sich inzwischen über das Profil geändert haben
+    const { key, sensors } = gadget(id)?.data ?? {};
+    if (!change([{ id, type: 'g', param: 'doc', date: e?.date ?? C.today(), value: 0, data: { maker, model, name: name || model, host, note, key, sensors } }], [], t`Gerät gespeichert`)) return FAIL;
+    openGadget(id);
+    return '';
+  });
+}
+/** Lichteinstellungen derselben Leuchte; verbunden sind sie über den Namen. */
+function gadgetLight(d) {
+  const [last] = L.lamps(store.entries).find((x) => x[0].data.name.toLowerCase() === d.name.toLowerCase()) ?? [];
+  return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>` : ''}
+    <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
+}
+function openGadget(id) {
+  const e = gadget(id);
+  if (!e) return;
+  const d = e.data;
+  const m = G.MAKERS[d.maker];
+  const s = d.key && Feed.stateOf(d.key);
+  const now = s ? G.latest(s.hours, Date.now()) : {};
+  const have = G.FEED.filter((p) => now[p]);
+  const rows = have.map((p) => `<tr><td>${nameOf(p)}${Number.isFinite(now[p].lo) ? `<br><span class="muted small">${t`24 Stunden: ${val(p, now[p].lo)} bis ${val(p, now[p].hi)}`}</span>` : ''}</td>
+    <td><b class="${LEVELS[R.level(p, now[p].value, store.settings)]}">${val(p, now[p].value)} ${R.info(p).unit}</b><br><span class="small ${Date.now() - now[p].at > STALE ? 'off' : 'muted'}">${agoMs(now[p].at)}</span></td></tr>`).join('');
+  const book = have.filter((p) => !G.AUTO.includes(p) && Date.now() - now[p].at < 864e5);
+  openSheet(esc(d.name), `<p class="muted">${[m.name, d.model !== d.name && esc(d.model)].filter(Boolean).join(' · ')}</p>
+    ${d.note ? `<p>${esc(d.note)}</p>` : ''}
+    ${rows ? `<table class="calc">${rows}</table>` : d.key ? `<p class="note">${gadgetState(d)}</p>` : ''}
+    ${book.map((p) => `<button type="button" class="btn soft" data-act="gadgetbook" data-param="${p}" data-value="${now[p].value}">${t`${withUnit(p, now[p].value)} als Messung von heute eintragen`}</button>`).join('')}
+    ${have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
+    ${G.isLight(d) ? gadgetLight(d) : ''}
+    ${d.host ? `${outLink(`http://${d.host}`, t`Seite des Geräts öffnen`)}<p class="muted small">${t`Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.`}</p>` : ''}
+    ${Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte automatisch holen`}</button>` : ''}
+    <button type="button" class="btn soft" data-act="gadgetedit" data-id="${esc(id)}">${t`Gerät ändern`}</button>
+    <button type="button" class="btn danger" data-act="gadgetdelete" data-id="${esc(id)}">${t`Gerät löschen`}</button>`);
+}
+const SENSOR_HINT = { sal: t`in PSU oder ppt`, kh: t`in dKH`, ca: t`in mg/l`, mg: t`in mg/l` };
+function openGadgetLink(id) {
+  const e = gadget(id);
+  if (!e) return;
+  const { data: d } = e;
+  const m = G.MAKERS[d.maker];
+  const box = (p) => field(nameOf(p), `s:${p}`, d.sensors[p] ?? '', SENSOR_HINT[p] ?? '', 'text').replace(' maxlength="60"', ' maxlength="120" autocapitalize="none" spellcheck="false" placeholder="sensor.…"');
+  const more = G.FEED.filter((p) => !m.gives.includes(p));
+  openSheet(t`Messwerte automatisch holen`, `<p>${t`AquaCalc darf Geräte in deinem WLAN nicht selbst abfragen, das verhindert der Browser. Home Assistant kann es und schickt die Werte alle 15 Minuten hierher. Du brauchst also ein laufendes Home Assistant.`}</p>
+    ${m.url ? `<h3>${t`1. Gerät in Home Assistant einbinden`}</h3>
+    <p>${m.official ? t`Die Erweiterung für ${m.name} gehört zu Home Assistant.` : t`Für ${m.name} gibt es eine Erweiterung von Freiwilligen, nicht vom Hersteller. Prüfe selbst, ob du ihr vertraust.`}${m.via ? ` ${t`Sie verbindet sich ${G.VIA[m.via]}.`}` : ''}</p>` : ''}
+    ${m.note ? `<p class="note small">${m.note}</p>` : ''}
+    ${m.url ? outLink(m.url, t`Anleitung der Erweiterung`) : ''}
+    <h3>${m.url ? t`2. Messfühler eintragen` : t`1. Messfühler eintragen`}</h3>
+    <p class="muted small">${t`Die Kennung steht in Home Assistant in den Einstellungen der Entität, zum Beispiel sensor.riff_temperatur.`}</p>
+    ${m.gives.map(box).join('')}
+    <details${more.some((p) => d.sensors[p]) ? ' open' : ''}><summary>${t`Weitere Werte`}</summary>${more.map(box).join('')}</details>
+    <button class="btn">${d.key ? t`Speichern und Vorlagen zeigen` : t`Verbindung anlegen`}</button>
+    ${d.key ? `<button type="button" class="btn danger" data-act="gadgetoff" data-id="${esc(id)}">${t`Verbindung trennen`}</button>` : ''}`, (f) => {
+    const sensors = {};
+    for (const p of G.FEED) {
+      const raw = f.elements[`s:${p}`].value.trim().toLowerCase();
+      if (!raw) continue;
+      if (!G.isSensor(raw)) return t`${nameOf(p)}: Die Kennung sieht aus wie sensor.riff_temperatur.`;
+      sensors[p] = raw;
+    }
+    if (!Object.keys(sensors).length) return t`Bitte mindestens einen Messfühler eintragen.`;
+    if (demo) return t`In der Demo lässt sich nichts verbinden.`;
+    const btn = $('.btn:not([type])', f);
+    const own = store;
+    const key = d.key || G.newKey();
+    btn.disabled = true;
+    Feed.register(key).then(() => {
+      const cur = own.entries.find((x) => x.id === id);
+      if (!cur) { if (!d.key) Feed.drop(key); return; }
+      try { own.save([{ ...cur, data: { ...cur.data, key, sensors } }]); } catch { if (!d.key) Feed.drop(key); toast(FAIL); return; }
+      if (f.isConnected && own === store) openGadgetCode(id);
+      pullFeeds();
+    }, () => { $('.error', f).textContent = t`Keine Verbindung zum Dienst. Prüfe dein Internet und versuch es noch einmal.`; }).finally(() => { btn.disabled = false; });
+    return ' '; // offen lassen, bis der Dienst geantwortet hat
+  });
+}
+function openGadgetCode(id) {
+  const { data: d } = gadget(id);
+  const code = (text, what) => `<textarea rows="${Math.min(10, text.split('\n').length)}" readonly aria-label="${t`Vorlage`}">${esc(text)}</textarea>
+    <button type="button" class="btn soft" data-act="gadgetcopy" data-id="${esc(id)}" data-what="${what}">${t`Kopieren`}</button>`;
+  openSheet(t`In Home Assistant einfügen`, `<h3>${t`1. Befehl zum Senden`}</h3>
+    <p>${t`Kommt in die Datei configuration.yaml. Gibt es dort schon „rest_command:“, füge nur die Zeilen darunter ein. Danach Home Assistant neu starten.`}</p>${code(G.haCommand(pushUrl, d), 'command')}
+    <h3>${t`2. Automation alle 15 Minuten`}</h3>
+    <p>${t`Lege eine neue Automation an, wähle im Menü „In YAML bearbeiten“ und ersetze den Inhalt.`}</p>${code(G.haAutomation(d), 'automation')}
+    <p class="muted small">${t`Die Adresse im Befehl ist geheim: Wer sie kennt, kann Werte senden und lesen.`}</p>
+    <details><summary>${t`Ohne Home Assistant`}</summary><p class="small">${t`Jedes Programm, das alle paar Minuten eine POST-Anfrage mit JSON an diese Adresse schickt, geht auch. Beispiel für den Inhalt:`} <code>{"temp": 25.3, "ph": 8.1}</code></p>
+      <button type="button" class="btn soft" data-act="gadgetcopy" data-id="${esc(id)}" data-what="url">${t`Adresse kopieren`}</button></details>
+    <button class="btn">${t`Fertig`}</button>`);
+}
+function askDeleteGadget(id) {
+  const e = gadget(id);
+  if (!e) return;
+  sheet.close();
+  if (change([], [id], t`Gerät gelöscht`) && e.data.key) Feed.drop(e.data.key); // nach „Rückgängig“ legt pullFeeds() die Verbindung neu an
+}
+/** Holt die Werte aller Geräte und trägt Tagesmittel ein. */
+let pulling = false;
+async function pullFeeds() {
+  if (demo || pulling || !Feed.available || document.visibilityState !== 'visible') return;
+  pulling = true;
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    for (const { store: s } of tanks.list) {
+      for (const { id, data } of s.entries.filter((e) => e.type === 'g' && e.data.key).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        const got = await Feed.pull(data.key, account.current);
+        if (!s.entries.some((e) => e.id === id && e.data.key === data.key)) continue; // inzwischen gelöscht
+        try { s.merge({ entries: G.dailyEntries(got.hours, C.today(), tz) }); } catch (e) { console.warn(e); }
+      }
+    }
+  } finally { pulling = false; }
+  if (view === 'tank' && !sheet.open) render();
 }
 
 function openEdit(id) {
@@ -1734,11 +1901,27 @@ const actions = {
   },
   species: (d) => openSpecies(d.id),
   light: (d) => openLight(d.id),
-  lightnew: openLightImport,
+  lightnew: (d) => { lampName = d.name; openLightImport(); },
   lightfile: pickLight,
-  lightmanual: () => openLightForm({}),
+  lightmanual: () => openLightForm({ name: lampName }),
   lightedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openLightForm(e.data, e); },
   lightsave: (d) => { const file = store.entries.find((x) => x.id === d.id)?.data.file; if (file) saveFile(new Blob([fromB64(file.data)]), file.name); },
+  gadget: (d) => openGadget(d.id),
+  gadgetnew: (d) => (d.maker ? openGadgetForm(d.maker) : openMakers()),
+  gadgetedit: (d) => { const e = gadget(d.id); if (e) openGadgetForm(e.data.maker, e); },
+  gadgetdelete: (d) => askDeleteGadget(d.id),
+  gadgetlink: (d) => openGadgetLink(d.id),
+  gadgetoff: (d) => {
+    const e = gadget(d.id);
+    if (!e || demo) return;
+    sheet.close();
+    if (change([{ ...e, data: { ...e.data, key: '' } }], [], t`Verbindung getrennt`)) Feed.drop(e.data.key);
+  },
+  gadgetcopy: (d) => {
+    const e = gadget(d.id);
+    if (e) copy({ command: () => G.haCommand(pushUrl, e.data), automation: () => G.haAutomation(e.data), url: () => G.feedUrl(pushUrl, e.data.key) }[d.what](), t`Kopiert`);
+  },
+  gadgetbook: (d) => { sheet.close(); change([{ type: 'm', param: d.param, date: C.today(), value: Number(Number(d.value).toFixed(3)) }], [], t`Messung eingetragen`); },
   icp: (d) => openIcp(d.id),
   icpnew: openIcpImport,
   icpfile: pickIcp,
@@ -1912,13 +2095,15 @@ function watch(s) {
     if (s === store && !(view === 'more' && source === 'local')) render();
     account.soon();
     Push.soon();
+    // Neues Gerät, auch über das Profil oder „Rückgängig“
+    if (s.entries.some((e) => e.type === 'g' && e.data.key && !Feed.stateOf(e.data.key))) pullFeeds();
   });
 }
 tanks.list.forEach((t) => watch(t.store));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!sheet.open) render(); leaveSheets(); account.refresh(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
+  if (document.visibilityState === 'visible') { if (!sheet.open) render(); leaveSheets(); account.refresh(); pullFeeds(); if (!account.signedIn) Push.soon(); } else { account.flush(); Push.flush(); }
 });
-addEventListener('online', () => { leaveSheets(); account.refresh(); if (!account.signedIn) Push.soon(); });
+addEventListener('online', () => { leaveSheets(); account.refresh(); pullFeeds(); if (!account.signedIn) Push.soon(); });
 // iPhone Duo: Das System hält auf einer Seite eine Leiste mit Uhr und Kamera frei. Die Navigation zieht
 // dorthin um. Meldet iOS keine Leiste oder ist das Fenster zu niedrig, bleibt sie unten.
 const probe = document.createElement('div');
@@ -1960,4 +2145,6 @@ if (!demo) {
   account.start();
   Push.soon(100);
   leaveSheets();
+  pullFeeds();
+  setInterval(pullFeeds, 5 * 6e4);
 }
