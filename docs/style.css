@@ -343,3 +343,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .doc h3 { font-size: 1.0625rem; }
 .doc ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 dialog code { overflow-wrap: anywhere; }
+.point { border-top: 1px solid var(--line); } .point summary { gap: 10px; font-variant-numeric: tabular-nums; }
+.point > .field, .shares { padding-bottom: 12px; }
+.shares { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+.shares .field > span { font-size: .8125rem; border-bottom: 3px solid var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log button[aria-current=true] { font-weight: 650; } .log button[aria-current=true] .small { font-weight: 400; } .log li > span > .small { display: block; }

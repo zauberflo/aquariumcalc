@@ -1686,7 +1686,8 @@ function gadgetLight(id, d) {
   const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
   return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, lightTitle(last.data), t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>${last.data.channels.length ? lightChart(last.data.channels) : ''}` : ''}
     ${Direct.lightWayOf(d) ? (Direct.isLan(d.host) ? `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
-    <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>`
+    <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>
+    <button type="button" class="btn soft" data-act="programs" data-id="${esc(id)}">${t`Programme der Leuchte ändern`}</button>`
     : `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`) : ''}
     <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
 }
@@ -1752,6 +1753,269 @@ const readLamp = (id, btn) => readNow(id, btn, async (d) => L.parseLight(await D
   const same = last && last.data.level === got.level && JSON.stringify(last.data.channels) === JSON.stringify(got.channels);
   if (same) { openGadget(id); toast(t`Unverändert seit ${dateFull(last.date)}`); } else openLightForm({ ...got, name: d.name, live: true });
 });
+// --- Programme der Reef Flare ändern ------------------------------------
+// Jede Änderung geht über confirmProgram: lesen, alt und neu zeigen, auf den Knopf warten, schreiben, Ergebnis prüfen.
+const lampChannels = (points) => L.FLARE.map((k, i) => ({ k, p: points.map((x) => [x[0], x[i + 1]]) }));
+const lampFacts = (now) => lightFacts({ channels: lampChannels(now.points), level: now.level });
+const programName = (now, slot = now.slot) => esc(now.slots[slot] || t`leerer Platz`);
+/** Stände vor den letzten Änderungen, nur auf diesem Gerät: [{at, name, points, level}] */
+const OLD_KEY = 'aquacalc.flare.';
+function oldPrograms(id) {
+  try { return JSON.parse(localStorage.getItem(OLD_KEY + id) ?? '[]').filter((x) => Direct.isProgram(x) && typeof x.name === 'string'); } catch { return []; }
+}
+/** false, wenn der Speicher voll ist: dann wird die Leuchte auch nicht verstellt */
+function keepProgram(id, now) {
+  if (!Direct.isProgram(now)) return true; // leerer Platz
+  const x = { at: Date.now(), name: now.slots[now.slot], points: now.points, level: now.level };
+  try {
+    localStorage.setItem(OLD_KEY + id, JSON.stringify([x, ...oldPrograms(id).filter((o) => o.name !== x.name || !Direct.sameProgram(o, x))].slice(0, 8)));
+    return true;
+  } catch { return false; }
+}
+/** Andere Reef Flares, die mitgeändert werden können */
+const otherFlares = (id) => store.entries.filter((e) => e.type === 'g' && e.id !== id && Direct.lightWayOf(e.data) && Direct.isLan(e.data.host));
+
+function openPrograms(id, now) {
+  const e = gadget(id);
+  if (!e) return;
+  const running = Direct.isProgram(now) && now.slots[now.slot] !== '';
+  const others = otherFlares(id);
+  const mates = L.history(store.entries, e.data.name)[0]?.data;
+  const old = running ? oldPrograms(id).filter((x) => x.name === now.slots[now.slot] && !Direct.sameProgram(x, now)) : [];
+  openSheet(t`Programme der Leuchte`, `<p class="muted">${esc(e.data.name)}</p>
+    <ul class="log plain">${now.slots.map((name, i) => (!name && i !== now.slot ? '' : `<li><button type="button" data-slot="${i}"${i === now.slot ? ' aria-current="true"' : ''}><span>${programName(now, i)}<span class="muted small">${i === now.slot ? [t`läuft gerade`, running && lampFacts(now)].filter(Boolean).join(' · ') : t`antippen, um es laufen zu lassen`}</span></span></button></li>`)).join('')}</ul>
+    ${others.length ? `<fieldset class="values"><legend>${t`Auch ändern`}</legend><div class="chips">${others.map((o) => `<label><input type="checkbox" name="mate" value="${esc(o.id)}"${mates && L.isFor(mates, o.data.name) ? ' checked' : ''}><span>${esc(o.data.name)}</span></label>`).join('')}</div></fieldset>` : ''}
+    ${running ? `${stepper(t`Gesamtstärke`, 'level', now.level, 1, t`in %`)}
+    <button type="button" class="btn" data-do="level">${t`Gesamtstärke ändern`}</button>
+    <button type="button" class="btn soft" data-do="edit">${t`Programm bearbeiten`}</button>
+    <button type="button" class="btn soft" data-do="copy">${t`Programm kopieren`}</button>` : ''}
+    <button type="button" class="btn soft" data-do="new">${t`Neues Programm`}</button>
+    ${old.length ? `<details><summary>${t`Frühere Stände (${old.length})`}</summary><ul class="log plain">${old.map((x, i) => `<li><button type="button" data-old="${i}"><span>${t`geändert ${agoMs(x.at)}`}<span class="muted small">${lampFacts(x)}</span></span></button></li>`).join('')}</ul></details>` : ''}
+    <p class="muted small">${t`Vor jeder Änderung fragt AquaCalc nach. Bearbeiten lässt sich nur das laufende Programm. Umbenennen und löschen kannst du auf der Seite der Leuchte.`}</p>`);
+  const form = $('form', sheet);
+  const again = () => openPrograms(id, now);
+  const ask = (op, back = again) => confirmProgram([id, ...[...form.querySelectorAll('[name=mate]:checked')].map((x) => x.value)], id, now, op, back);
+  const say = (msg) => { $('.error', form).textContent = msg; };
+  form.onclick = (ev) => {
+    const b = ev.target.closest('[data-slot], [data-do], [data-old]');
+    if (!b) return;
+    const { slot, old: i, do: act } = b.dataset;
+    if (slot !== undefined) { if (Number(slot) !== now.slot) ask({ kind: 'select', slot: Number(slot) }); return; }
+    if (i !== undefined) { ask({ kind: 'update', points: old[i].points, level: old[i].level }); return; }
+    if (act === 'level') {
+      const level = C.parseNumber(form.elements.level.value);
+      if (!Number.isInteger(level) || level < 0 || level > 100) say(BAD_SHARE);
+      else if (level === now.level) say(t`Die Gesamtstärke ist schon so eingestellt.`);
+      else ask({ kind: 'update', points: now.points, level });
+      return;
+    }
+    if (act !== 'edit' && !now.slots.includes('')) { say(Direct.FULL); return; }
+    const own = { points: now.points, level: now.level };
+    if (act === 'edit') openProgramForm(t`Programm bearbeiten`, { ...own, kind: 'update' }, ask, again);
+    else if (act === 'copy') openProgramForm(t`Programm kopieren`, { ...own, kind: 'create', name: copyName(now) }, ask, again);
+    else openProgramForm(t`Neues Programm`, { points: SAMPLE, level: running ? Math.min(50, now.level) : 50, kind: 'create', name: '', fresh: true }, ask, again);
+  };
+  // Eingabetaste im Feld ist kein Speichern
+  form.onsubmit = (ev) => { ev.preventDefault(); form.querySelector('[data-do=level]')?.click(); };
+}
+const BAD_SHARE = t`Bitte ganze Zahlen von 0 bis 100 % eingeben.`;
+function copyName(now) {
+  const base = now.slots[now.slot];
+  for (let i = 2; ; i++) {
+    const name = `${base.slice(0, Direct.MAX_NAME - String(i).length - 1).trim()} ${i}`;
+    if (!now.slots.includes(name)) return name;
+  }
+}
+/** Schwaches Beispiel für den Anfang, Reihenfolge der Kanäle wie in L.FLARE */
+const SAMPLE = [[0, 0, 0, 0, 0, 0, 0, 0], [600, 0, 0, 0, 0, 0, 0, 0], [720, 20, 20, 40, 40, 0, 0, 10], [1080, 20, 20, 40, 40, 0, 0, 10], [1200, 0, 0, 0, 0, 0, 0, 0], [1440, 0, 0, 0, 0, 0, 0, 0]];
+
+/** prog: {kind, points, level, name?, fresh?}; done(op, back) führt zur Rückfrage */
+function openProgramForm(title, prog, done, cancel) {
+  let points = prog.points.map((x) => [...x]);
+  const saved = prog.fresh ? L.history(store.entries).map((x) => ({ x, points: L.flarePoints(x.data.channels), level: Math.round(x.data.level ?? 100) })).filter((o) => o.points && Direct.isProgram(o)).slice(0, 20) : [];
+  const last = (i) => i === 0 || i === points.length - 1;
+  const best = (x) => t`stärkster Kanal ${percent(Math.max(...x.slice(1)))}`;
+  const row = (x, i, open) => `<details class="point" data-i="${i}"${open ? ' open' : ''}><summary>${clock(x[0])}<span class="muted small">${best(x)}</span></summary>
+    ${last(i) ? '' : `<label class="field"><span>${t`Uhrzeit`}</span><input type="time" name="t" value="${clock(x[0])}"></label>`}
+    <div class="shares">${L.FLARE.map((k, n) => `<label class="field" style="--c:${L.channelColor(k)}"><span>${L.channelName(k)}</span><input name="c${n}" value="${x[n + 1]}" inputmode="numeric" autocomplete="off" maxlength="3"></label>`).join('')}</div>
+    ${last(i) ? '' : `<button type="button" class="btn danger" data-drop="${i}">${t`Punkt löschen`}</button>`}</details>`;
+  openSheet(title, `${prog.kind === 'create' ? `${field(t`Name des Programms`, 'name', prog.name, t`höchstens ${Direct.MAX_NAME} Zeichen`, 'text').replace('maxlength="60"', `maxlength="${Direct.MAX_NAME}"`)}` : ''}
+    ${saved.length ? `<label class="field"><span>${t`Vorlage`}</span><select name="from">${options([['', t`Beispiel`], ...saved.map((o, i) => [String(i), `${dateFull(o.x.date)} · ${lightTitle(o.x.data) || esc(o.x.data.name)}`])], '')}</select></label>` : ''}
+    ${prog.fresh ? `<p class="note small">${t`Das Beispiel ist bewusst schwach und keine Empfehlung für deine Korallen. Passe es an.`}</p>` : ''}
+    <div data-chart></div>
+    ${stepper(t`Gesamtstärke`, 'level', prog.level, 1, t`in %`)}
+    <div><h3>${t`Punkte im Tagesverlauf`}</h3><p class="muted small">${t`Zwischen zwei Punkten regelt die Leuchte gleichmäßig. Alle Werte in Prozent.`}</p><div data-points></div></div>
+    <button type="button" class="btn soft" data-add>${t`Punkt hinzufügen`}</button>
+    <button class="btn">${t`Weiter zur Rückfrage`}</button>
+    <button type="button" class="btn soft" data-back>${t`Abbrechen`}</button>`, (f) => {
+    const { error } = collect();
+    if (error) return error;
+    const level = C.parseNumber(f.elements.level.value);
+    if (!Number.isInteger(level) || level < 0 || level > 100) return BAD_SHARE;
+    const name = f.elements.name?.value.trim();
+    if (prog.kind === 'create' && !Direct.isProgramName(name)) return t`Bitte einen Namen eintragen.`;
+    const next = { ...prog, points, level, ...(name && { name }) };
+    if (!Direct.isProgram(next)) return t`Ein Programm hat 2 bis 31 Punkte. Jede Uhrzeit muss nach der vorigen liegen.`;
+    if (prog.kind === 'update' && Direct.sameProgram(next, prog.base ?? prog)) return t`Du hast noch nichts geändert.`;
+    done({ kind: next.kind, points, level, name }, () => openProgramForm(title, { ...next, base: prog.base ?? prog }, done, cancel));
+    return '';
+  });
+  const form = $('form', sheet);
+  const box = $('[data-points]', form);
+  const draw = (open) => { box.innerHTML = points.map((x, i) => row(x, i, i === open)).join(''); chart(); };
+  const chart = () => { $('[data-chart]', form).innerHTML = lightChart(lampChannels(points)); watchLight(lampChannels(points)); };
+  /** Übernimmt die Felder in points; error nennt das erste Problem */
+  function collect() {
+    let error = '';
+    const next = points.map((x, i) => {
+      const el = $(`[data-i="${i}"]`, box);
+      const at = last(i) ? x[0] : minutes($('[name=t]', el).value);
+      const l = L.FLARE.map((_, n) => { const raw = $(`[name=c${n}]`, el).value.trim(); return /^\d{1,3}$/.test(raw) ? Number(raw) : NaN; });
+      if (l.some((v) => !(v <= 100))) error ||= `${clock(x[0])}: ${BAD_SHARE}`;
+      if (!Number.isFinite(at)) error ||= t`Bitte jede Uhrzeit ausfüllen.`;
+      return [at, ...l];
+    });
+    next.forEach((x, i) => { if (i && !(x[0] > next[i - 1][0])) error ||= t`Ein Programm hat 2 bis 31 Punkte. Jede Uhrzeit muss nach der vorigen liegen.`; });
+    if (!error) points = next;
+    return { error };
+  }
+  box.oninput = () => {
+    if (collect().error) return; // halb getippt
+    points.forEach((x, i) => { $(`[data-i="${i}"] summary`, box).innerHTML = `${clock(x[0])}<span class="muted small">${best(x)}</span>`; });
+    chart();
+  };
+  form.onclick = (ev) => {
+    const b = ev.target.closest('[data-add], [data-drop], [data-back]');
+    if (!b) return;
+    if ('back' in b.dataset) { cancel(); return; }
+    const { error } = collect();
+    $('.error', form).textContent = error;
+    if (error) return;
+    if ('drop' in b.dataset) { points.splice(Number(b.dataset.drop), 1); draw(); return; }
+    if (points.length >= 31) { $('.error', form).textContent = t`Mehr als 31 Punkte kann die Leuchte nicht speichern.`; return; }
+    // In die größte Lücke der Beleuchtungszeit, auf der bisherigen Linie
+    const lit = L.litSpan(lampChannels(points)) ?? { from: 0, to: L.DAY };
+    let at = 0;
+    for (let i = 1; i < points.length; i++) if (points[i][0] > lit.from && points[i - 1][0] < lit.to && (!at || points[i][0] - points[i - 1][0] > points[at][0] - points[at - 1][0])) at = i;
+    const min = Math.floor((points[at - 1][0] + points[at][0]) / 2);
+    if (min === points[at - 1][0]) return;
+    points.splice(at, 0, [min, ...lampChannels(points).map((c) => Math.round(L.valueAt(c.p, min)))]);
+    draw(at);
+  };
+  if (form.elements.from) form.elements.from.onchange = (ev) => {
+    const o = saved[Number(ev.target.value)];
+    points = (ev.target.value ? o.points : SAMPLE).map((x) => [...x]);
+    form.elements.level.value = ev.target.value ? o.level : prog.level;
+    draw();
+  };
+  draw();
+}
+
+/** Was op an einer Leuchte bewirkt: {op} mit dem Platz dieser Leuchte oder {error} */
+function lampPlan(main, now, op) {
+  const name = main.slots[op.kind === 'select' ? op.slot : main.slot];
+  if (op.kind === 'create') return now.slots.includes('') ? { op } : { error: Direct.FULL };
+  if (op.kind === 'select') {
+    const same = now.slots.flatMap((x, i) => (x === name ? [i] : []));
+    const slot = now.slots[op.slot] === name ? op.slot : same.length === 1 ? same[0] : -1;
+    if (slot < 0) return { error: t`Das Programm „${esc(name)}“ gibt es dort nicht eindeutig.` };
+    return slot === now.slot ? { error: t`Dieses Programm läuft dort schon.` } : { op: { ...op, slot } };
+  }
+  if (now.slots[now.slot] !== name || JSON.stringify(now.points) !== JSON.stringify(main.points)) return { error: t`Dort läuft ein anderes Programm.` };
+  return Direct.sameProgram(now, op) ? { error: t`Dort ist es schon so eingestellt.` } : { op };
+}
+/** Rückfrage mit alt und neu je Leuchte. main = Stand der Leuchte mainId, von der die Änderung ausgeht. */
+async function confirmProgram(ids, mainId, main, op, back) {
+  openSheet(t`Wirklich ändern?`, `<p class="muted">${t`Wird ausgelesen …`}</p>`);
+  const waiting = $('form', sheet);
+  const plans = [];
+  for (const id of ids) {
+    const e = gadget(id);
+    if (!e) continue;
+    try {
+      const now = id === mainId ? main : await Direct.readPrograms(e.data);
+      plans.push({ id, d: e.data, now, ...lampPlan(main, now, op) });
+    } catch (err) {
+      if (!err.shown) console.warn(err);
+      plans.push({ id, d: e.data, error: esc(err.shown ? err.message : t`Das Auslesen ist fehlgeschlagen.`) });
+    }
+  }
+  if (!waiting.isConnected || !sheet.open) return; // inzwischen geschlossen
+  const ready = plans.filter((p) => p.op);
+  const sum = (x) => L.daySum(lampChannels(x.points), x.level);
+  const more = op.kind === 'select' ? 0 : Math.max(0, ...ready.filter((p) => Direct.isProgram(p.now)).map((p) => (sum(p.now) ? (sum(op) / sum(p.now) - 1) * 100 : 100)));
+  const levelOnly = op.kind === 'update' && JSON.stringify(op.points) === JSON.stringify(main.points);
+  const what = ({ now, op: o }) => (o.kind === 'select' ? t`Es läuft „${programName(now, o.slot)}“ statt „${programName(now)}“.`
+    : o.kind === 'create' ? t`„${esc(o.name)}“ wird angelegt und läuft statt „${programName(now)}“. Gesamtstärke ${percent(o.level)}.`
+      : o.level === now.level ? t`„${programName(now)}“ bekommt einen neuen Tagesverlauf. Gesamtstärke bleibt ${percent(o.level)}.`
+        : levelOnly ? t`„${programName(now)}“: Gesamtstärke ${percent(o.level)} statt ${percent(now.level)}.`
+          : t`„${programName(now)}“ wird überschrieben. Gesamtstärke ${percent(o.level)} statt ${percent(now.level)}.`);
+  const curve = op.kind !== 'select' && !levelOnly;
+  openSheet(t`Wirklich ändern?`, `<ul class="log plain">${plans.map((p) => `<li><span>${esc(p.d.name)}<span class="${p.op ? '' : 'off'} small">${p.op ? what(p) : `${t`Bleibt unverändert.`} ${p.error}`}</span></span></li>`).join('')}</ul>
+    ${curve ? lightChart(lampChannels(op.points), Direct.isProgram(main) ? lampChannels(main.points) : []) : ''}
+    ${ready.length && op.kind === 'select' ? `<p class="note warn small">${t`Wie hell dieses Programm ist, zeigt die Leuchte erst, wenn es läuft. Sieh danach nach, ob es zu deinen Korallen passt.`}</p>` : ''}
+    ${ready.length && more >= 1 ? `<p class="note warn small"><b>${t`Etwa ${fmt(more, 0)} % mehr Licht am Tag als bisher.`}</b> ${t`Zu viel Licht auf einmal kann Korallen schaden. Steigere es lieber in kleinen Schritten über Wochen.`}</p>` : ''}
+    ${ready.length && op.kind === 'create' ? `<p class="muted small">${t`Beim Anlegen kann die Leuchte einige Sekunden dunkel sein. Das bisherige Programm bleibt gespeichert.`}</p>` : ''}
+    ${ready.length ? `<p class="muted small">${t`Die Leuchte übernimmt die Änderung sofort und dauerhaft. Lass AquaCalc offen, bis die Bestätigung kommt.`} ${t`Das Ändern ist bisher nur mit einer nachgebauten Leuchte geprüft. Sieh danach auf der Seite der Leuchte nach.`}</p>
+    <button type="button" class="btn" data-yes>${ready.length > 1 ? t`Ja, ${ready.length} Leuchten ändern` : t`Ja, Leuchte ändern`}</button>` : ''}
+    <button type="button" class="btn soft" data-no>${t`Abbrechen`}</button>`);
+  if (curve) watchLight(lampChannels(op.points));
+  const form = $('form', sheet);
+  $('[data-no]', form).onclick = back;
+  form.onsubmit = (ev) => ev.preventDefault();
+  if (ready.length) $('[data-yes]', form).onclick = () => applyProgram(ready, form);
+}
+let applying = false;
+async function applyProgram(plans, form) {
+  if (applying) return;
+  applying = true;
+  form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  $('[data-yes]', form).textContent = t`Leuchte wird geändert …`;
+  for (const p of plans) {
+    if (!keepProgram(p.id, p.now)) { p.failed = t`Der Speicher des Browsers ist voll. Ohne Sicherung des bisherigen Programms ändert AquaCalc nichts.`; continue; }
+    try { p.after = await Direct.writeProgram(p.d, p.now, p.op); } catch (err) {
+      if (!err.shown) console.warn(err);
+      p.failed = err.shown ? err.message : t`Das Ändern ist fehlgeschlagen.`;
+    }
+  }
+  applying = false;
+  const good = plans.filter((p) => p.after);
+  logPrograms(good);
+  if (view === 'tank') render();
+  if (!form.isConnected || !sheet.open) { toast(good.length === plans.length ? t`Leuchte geändert` : t`Nicht alle Änderungen haben geklappt.`); return; }
+  const [first] = good;
+  openSheet(good.length === plans.length ? t`Leuchte geändert` : t`Nicht alles hat geklappt`, `<ul class="log plain">${plans.map((p) => `<li><span>${esc(p.d.name)}<span class="${p.after ? 'muted' : 'off'} small">${p.after ? `${programName(p.after)} · ${lampFacts(p.after)}` : esc(p.failed)}</span></span></li>`).join('')}</ul>
+    ${first ? `<p class="ok">${t`Die Leuchte meldet das neue Programm. Es steht auch in deinem Lichtverlauf.`}</p>${first.after.points.length ? lightChart(lampChannels(first.after.points)) : ''}
+    <button type="button" class="btn soft" data-undo>${t`Zurück zum vorherigen Stand`}</button>` : ''}
+    <button type="button" class="btn" data-act="close">${t`Fertig`}</button>`);
+  if (!first) return;
+  if (first.after.points.length) watchLight(lampChannels(first.after.points));
+  // Auch der Rückweg fragt nach. Ein neu angelegtes Programm bleibt dabei gespeichert.
+  $('[data-undo]', sheet).onclick = () => {
+    const op = first.op.kind === 'update' ? { kind: 'update', points: first.now.points, level: first.now.level } : { kind: 'select', slot: first.now.slot };
+    confirmProgram(good.map((p) => p.id), first.id, first.after, op, () => openPrograms(first.id, first.after));
+  };
+}
+/** Neuen Stand in den Lichtverlauf schreiben, gleiche Leuchten gemeinsam */
+function logPrograms(good) {
+  const groups = new Map();
+  for (const p of good) {
+    if (!Direct.isProgram(p.after)) continue;
+    const key = JSON.stringify([p.after.slots[p.after.slot], p.after.points, p.after.level]);
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  for (const list of groups.values()) {
+    const { after } = list[0];
+    const got = L.parseLight(JSON.stringify(Direct.toExport(after)));
+    if (!got) continue;
+    const [name, ...also] = L.uniqueNames(list.map((p) => p.d.name));
+    const { list: rest, gone } = L.release(store.entries, [name, ...also], C.today());
+    const id = gone.shift();
+    try {
+      store.save([{ ...(id && { id }), type: 'l', param: 'doc', date: C.today(), value: got.channels.length, data: { name, also, note: got.note, channels: got.channels, level: got.level, hand: false, file: null } }, ...rest], gone);
+    } catch { toast(t`Speichern fehlgeschlagen: Der Speicher des Browsers ist voll oder gesperrt.`); }
+  }
+}
 /** Geräte im WLAN beim Öffnen auslesen, aber nur, wenn die Erlaubnis schon da ist. Unterwegs bleibt es still. */
 let reading = false;
 async function readGadgets() {
@@ -2064,6 +2328,7 @@ const actions = {
   gadgetdelete: (d) => askDeleteGadget(d.id),
   gadgetread: (d, btn) => readGadget(d.id, btn),
   lightread: (d, btn) => readLamp(d.id, btn),
+  programs: (d, btn) => readNow(d.id, btn, Direct.readPrograms, (now) => openPrograms(d.id, now)),
   gadgetlink: (d) => openGadgetLink(d.id),
   gadgetoff: (d) => {
     const e = gadget(d.id);

@@ -132,4 +132,11 @@ export const HELP_EN = {
   'AquaCalc empfiehlt dir eine neue Tagesdosis.': 'AquaCalc recommends a new daily dose.',
   'Du musst gerade nichts tun': 'Nothing to do right now',
   'Die letzte Messung von KH oder Calcium war {0}.': 'The last KH or calcium test was {0}.',
+  'Ich will das Programm meiner Reef Flare ändern': 'I want to change my Reef Flare’s program',
+  'Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.': 'Add the light as a device under “Tank” with its IP address. Open AquaCalc in Chrome, on the same Wi-Fi as the light.',
+  'Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.': 'Tap the light, then “Change the light’s programs”.',
+  'Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.': 'Under “Also change”, choose other lights that should run the same way.',
+  'Tippe ein anderes Programm an oder nimm „Gesamtstärke ändern“, „Programm bearbeiten“, „Programm kopieren“ oder „Neues Programm“.': 'Tap another program, or use “Change overall intensity”, “Edit program”, “Copy program” or “New program”.',
+  'Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.': 'Compare old and new when asked. The light only changes once you say yes.',
+  'Ändere Licht in kleinen Schritten, sonst können Korallen Schaden nehmen. Mit „Zurück zum vorherigen Stand“ machst du die letzte Änderung rückgängig.': 'Change light in small steps, or corals may be harmed. “Go back to the previous version” undoes the last change.',
 };
