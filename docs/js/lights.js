@@ -19,8 +19,23 @@ export const CHANNELS = {
   warm: [t`Warmweiß`, '#d99a3a'],
   moon: [t`Mondlicht`, '#6f86a8'],
 };
-export const channelName = (k) => (Object.hasOwn(CHANNELS, k) ? CHANNELS[k][0] : k);
-export const channelColor = (k) => (Object.hasOwn(CHANNELS, k) ? CHANNELS[k][1] : 'var(--accent)');
+/** Seltenere Kanäle: kommen nur aus Dateien, nicht im Formular vor. */
+const MORE = {
+  power: [t`Helligkeit`, 'var(--ink)'], // regelt alle Kanäle gemeinsam im Tagesverlauf
+  deepblue: [t`Tiefblau`, '#2947c9'],
+  cyan: [t`Cyan`, '#1fa9b8'],
+  lime: [t`Limette`, '#7fae2a'],
+  yellow: [t`Gelb`, '#c9a51f'],
+  amber: [t`Bernstein`, '#d98a1f'],
+  deepred: [t`Tiefrot`, '#b3262a'],
+  farred: [t`Dunkelrot`, '#8f1f2a'],
+  neutral: [t`Neutralweiß`, '#a89f8a'],
+  moonwhite: [t`Mond weiß`, '#8f9aa8'],
+  moonblue: [t`Mond blau`, '#5676b8'],
+};
+const known = (k) => (Object.hasOwn(CHANNELS, k) ? CHANNELS[k] : Object.hasOwn(MORE, k) ? MORE[k] : null);
+export const channelName = (k) => known(k)?.[0] ?? k;
+export const channelColor = (k) => known(k)?.[1] ?? 'var(--accent)';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const round = (v) => Math.round(v * 10) / 10;
@@ -83,11 +98,37 @@ function readAip(xml) {
   return { model: 'AquaIllumination', note: '', level: null, channels };
 }
 
+// EcoTech und AquaIllumination aus der App Mobius (.mob), JSON. data ist Base64 mit je drei Bytes:
+// Kennung des Kanals und Stärke in Promille (Little Endian). Kennungen wie in python-mobius (VisualID).
+const MOB = { 1: 'power', 16: 'white', 17: 'blue', 18: 'royal', 19: 'green', 20: 'red', 21: 'uv', 22: 'warm', 23: 'violet', 24: 'deepblue', 25: 'deepred',
+  26: 'neutral', 27: 'yellow', 28: 'amber', 29: 'farred', 30: 'moon', 31: 'moonwhite', 32: 'moonblue', 33: 'cyan', 34: 'lime' };
+const LIGHT = 1; // primitiveType; andere Zahlen sind Pumpen und Dosierer
+const noLight = (id) => id >= 50; // Statusanzeigen, Gewitter und Wolken
+function readMob(d) {
+  const list = d.schedules.filter((x) => x?.primitiveType === LIGHT && Array.isArray(x.points));
+  if (list.length !== 1) return null;
+  const byId = new Map();
+  for (const x of list[0].points) {
+    const b = Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0));
+    if (!b.length || b.length % 3) return null;
+    for (let i = 0; i < b.length; i += 3) {
+      if (noLight(b[i])) continue;
+      if (!byId.has(b[i])) byId.set(b[i], []);
+      byId.get(b[i]).push([x.time, (b[i + 1] + b[i + 2] * 256) / 10]);
+    }
+  }
+  const order = [...Object.keys(MORE).slice(0, 1), ...Object.keys(CHANNELS), ...Object.keys(MORE).slice(1)];
+  const channels = [...byId].map(([id, p]) => ({ k: MOB[id] ?? `Nr. ${id}`, p: p.sort((a, b) => a[0] - b[0]) }))
+    .filter(({ k, p }) => k !== 'power' || p.some((x) => x[1] !== 100)) // durchgehend 100 % sagt nichts aus
+    .sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
+  return { model: 'Mobius', note: d.name === 'My Template' ? '' : text(d.name, 60), level: num(list[0].intensity) ? list[0].intensity / 10 : null, channels };
+}
+
 /** Liest eine Exportdatei. Liefert {model, note, level, channels} oder null, wenn das Format unbekannt ist. */
 export function parseLight(raw) {
   const s = raw.replace(/^\uFEFF/, '').trim();
   let r = null;
-  if (s.startsWith('{')) { try { r = readFlare(JSON.parse(s)); } catch { return null; } } else if (s.startsWith('<')) r = readAip(s);
+  if (s.startsWith('{')) { try { const d = JSON.parse(s); r = Array.isArray(d.schedules) ? readMob(d) : readFlare(d); } catch { return null; } } else if (s.startsWith('<')) r = readAip(s);
   // Lieber gar nichts anzeigen als einen halben Verlauf
   if (!r?.channels.length || !r.channels.every((c) => cleanPoints(c.p))) return null;
   const { channels, level } = cleanLight(r);
@@ -112,7 +153,7 @@ export const wholeDay = (p) => [[0, valueAt(p, 0)], ...p.filter((x) => x[0] > 0 
 /** Beleuchtungszeit {from, to} in Minuten; null, wenn nie Licht an ist. */
 export function litSpan(channels) {
   let from = DAY; let to = 0;
-  for (const { p } of channels) {
+  for (const { p } of channels.filter((c) => c.k !== 'power')) {
     const all = wholeDay(p);
     all.forEach(([, v], i) => {
       if (!(v > 0)) return;

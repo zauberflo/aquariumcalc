@@ -29,6 +29,18 @@ test('AquaIllumination: Kanäle mit eigenen Punkten, unbekannte behalten ihren N
   assert.equal(L.channelName('deep teal'), 'deep teal');
 });
 
+const mob = (points, type = 1) => JSON.stringify({ name: 'My Template', schedules: [{ intensity: 500, primitiveType: type,
+  points: points.map(([time, ch]) => ({ time, flags: 1, data: Buffer.from(Object.entries(ch).flatMap(([id, v]) => [Number(id), v & 255, v >> 8])).toString('base64') })) }] });
+test('Mobius (.mob): Kanäle aus den gepackten Punkten', () => {
+  const r = L.parseLight(mob([[600, { 21: 0, 18: 0, 1: 1000, 101: 0 }], [720, { 21: 1000, 18: 2000, 1: 850, 101: 0 }], [1200, { 21: 0, 18: 0, 1: 1000, 101: 0 }]]));
+  assert.equal(r.level, 50);
+  assert.deepEqual(r.channels, [{ k: 'power', p: [[600, 100], [720, 85], [1200, 100]] }, { k: 'uv', p: [[600, 0], [720, 100], [1200, 0]] }, { k: 'royal', p: [[600, 0], [720, 200], [1200, 0]] }]);
+  assert.deepEqual(L.litSpan(r.channels), { from: 600, to: 1200 });
+  assert.deepEqual(L.parseLight(mob([[0, { 16: 5, 1: 1000 }]])).channels.map((c) => c.k), ['white']);
+  assert.equal(L.parseLight(mob([[0, { 16: 5 }]], 4)), null); // Pumpe
+  assert.equal(L.parseLight('{"schedules":[{"primitiveType":1,"points":[{"time":0,"data":"AAA="}]}]}'), null);
+});
+
 test('Unbekannte und beschädigte Dateien ergeben keinen halben Verlauf', () => {
   for (const s of ['', 'PK\u0003', '{}', '{"Points":', '{"Points":[{"t":0,"l":[1,2]}]}', '{"Points":[{"t":0,"l":[0,0,0,0,0,0,"x"]}]}',
     FLARE.replace('1440', '2000'), '<html></html>', aip(`<uv>${pt(0, 0)}<point><time>5</time></point></uv>`),

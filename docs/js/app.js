@@ -1444,7 +1444,7 @@ function openLight(id) {
 const openLightImport = () => openSheet(t`Einstellung hinterlegen`, `<p>${t`Exportiere die Einstellung in der App oder auf der Website deiner Leuchte und wähle die Datei hier aus.`}</p>
     <button type="button" class="btn" data-act="lightfile">${t`Exportdatei auswählen`}</button>
     <button type="button" class="btn soft" data-act="lightmanual">${t`Von Hand eintragen`}</button>
-    <p class="muted small">${t`Den Tagesverlauf liest AquaCalc aus Dateien der Reef Flare Pro (.json) und von AquaIllumination (.aip). Dateien anderer Hersteller, etwa .mob von EcoTech, kannst du hinterlegen und die Werte dazu selbst eintragen.`}</p>`);
+    <p class="muted small">${t`Den Tagesverlauf liest AquaCalc aus Dateien der Reef Flare Pro (.json), aus Mobius von EcoTech und AquaIllumination (.mob) und aus myAI (.aip). Andere Dateien kannst du hinterlegen und die Werte dazu selbst eintragen.`}</p>`);
 function pickLight() {
   const i = document.createElement('input');
   i.type = 'file'; // ohne accept: iOS sperrt sonst Dateien mit unbekannter Endung
