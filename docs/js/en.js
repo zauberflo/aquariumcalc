@@ -1,8 +1,10 @@
 // Englische Texte. Links steht der deutsche Text aus dem Code, {0} ist der erste eingesetzte Wert.
+import { HELP_EN } from './help.en.js';
 import { SPECIES_EN } from './species.en.js';
 
 export const EN = {
   ...SPECIES_EN,
+  ...HELP_EN,
 
   /* Oberfläche (app.js) */
   'bis {0}': 'up to {0}',

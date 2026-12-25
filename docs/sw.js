@@ -1,7 +1,7 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'aquacalc-v23';
+const CACHE = 'aquacalc-v24';
 const FILES = ['./', 'style.css', 'datenschutz.html', 'privacy.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png',
-  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'devices', 'direct', 'dosing', 'drive', 'en', 'exif', 'feed', 'firebase-config', 'i18n', 'icp', 'legacy', 'lights', 'photos', 'push', 'reef', 'sheet', 'species', 'species-pictures', 'species.en', 'store', 'tanks', 'tools', 'viewer', 'webpush'].map((f) => `js/${f}.js`)];
+  'icons/icon-512.png', ...['account', 'account-ui', 'app', 'calc', 'chart', 'cloud', 'crypt', 'devices', 'direct', 'dosing', 'drive', 'en', 'exif', 'feed', 'firebase-config', 'help', 'help.en', 'i18n', 'icp', 'legacy', 'lights', 'photos', 'push', 'reef', 'sheet', 'species', 'species-pictures', 'species.en', 'store', 'tanks', 'tools', 'viewer', 'webpush'].map((f) => `js/${f}.js`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
