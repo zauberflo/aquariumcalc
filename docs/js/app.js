@@ -108,12 +108,13 @@ function demoData() {
   doc('i', -15, 10, { lab: t`Beispiellabor`, values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
   const device = (data) => doc('g', -60, 0, { host: '', note: '', sensors: {}, key: '', ...data });
   device({ maker: 'reeffactory', model: 'Thermo Control', name: 'Thermo Control', key: 'd'.repeat(64), sensors: { temp: 'sensor.thermo_control_temperature' } });
-  device({ maker: 'reeffactory', model: 'Reef Flare Pro L', name: 'Reef Flare Pro' });
+  device({ maker: 'reeffactory', model: 'Reef Flare Pro L', name: t`Leuchte links` });
+  device({ maker: 'reeffactory', model: 'Reef Flare Pro L', name: t`Leuchte rechts` });
   const hour = Math.floor(Date.now() / 36e5);
   Feed.preset('d'.repeat(64), { state: 'ok', at: Date.now(), hours: [[25.1, 5], [25.6, 0]].map(([v, back]) => ({ param: 'temp', hour: hour - back, n: 4, sum: v * 4, lo: v - 0.1, hi: v, last: v, at: Date.now() - back * 36e5 - 24e4 })) });
   const curve = (list) => list.map(([k, v]) => ({ k, p: [[0, 0], [600, 0], [720, v], [1140, v], [1260, v / 10], [1320, 0], [1440, 0]] }));
-  doc('l', -120, 7, { name: 'Reef Flare Pro', level: 60, channels: curve([['uv', 60], ['violet', 60], ['indigo', 70], ['blue', 70], ['green', 10], ['red', 5], ['white', 25]]) });
-  doc('l', -30, 7, { name: 'Reef Flare Pro', level: 70, channels: curve([['uv', 80], ['violet', 80], ['indigo', 90], ['blue', 85], ['green', 10], ['red', 5], ['white', 15]]) });
+  doc('l', -120, 7, { name: t`Leuchte links`, also: [t`Leuchte rechts`], level: 60, channels: curve([['uv', 60], ['violet', 60], ['indigo', 70], ['blue', 70], ['green', 10], ['red', 5], ['white', 25]]) });
+  doc('l', -30, 7, { name: t`Leuchte links`, also: [t`Leuchte rechts`], level: 70, channels: curve([['uv', 80], ['violet', 80], ['indigo', 90], ['blue', 85], ['green', 10], ['red', 5], ['white', 15]]) });
   return { settings: cleanSettings({ name: t`Wohnzimmer`, updatedAt: 1 }), entries };
 }
 
@@ -708,7 +709,7 @@ function amountsCard(b) {
 
 const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
 const eventName = (e) => ({ ww: t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
-const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'l' ? t`${esc(e.data.name)} eingestellt` : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'l' ? t`${esc(L.lampNames(e.data).join(', '))} eingestellt` : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
   : e.type === 'm' ? t`${R.info(e.param).name} gemessen` : e.type === 'x' ? t`${doseName(e.param)}-Einzelgabe`
   : `${t`Pumpendosis`}${e.param === 'both' ? '' : ` ${DOSED[e.param].name}`}`);
 const entryValue = (e) => (e.type === 'i' ? t`${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? t`${fmt(e.value)} l` : '') : e.type === 'l' ? ''
@@ -1491,27 +1492,36 @@ function watchLight(channels) {
     $('output', box).textContent = t`Werte um ${clock(at)} Uhr`;
   };
 }
+/** Name einer Leuchte; gleich benannte Geräte als „2 × Name“ */
+function lampLabel(name, list = store.entries) {
+  const n = list.filter((e) => e.type === 'g' && G.isLight(e.data) && e.data.name.toLowerCase() === name.toLowerCase()).length;
+  return `${n > 1 ? `${n} × ` : ''}${esc(name)}`;
+}
 function lightCard(list) {
-  const row = (e) => `<li><button data-act="light" data-id="${esc(e.id)}"><span>${esc(e.data.name)}
-      <span class="muted small">${[t`seit ${dateFull(e.date)}`, lightFacts(e.data)].filter(Boolean).join(' · ')}</span></span></button></li>`;
+  const row = ({ entry: e, names }) => `<li><button data-act="light" data-id="${esc(e.id)}"><span>${names.map((x) => lampLabel(x, list)).join('<br>')}
+      <span class="muted small">${[names.length > 1 && t`${names.length} Leuchten gemeinsam`, t`seit ${dateFull(e.date)}`, lightFacts(e.data)].filter(Boolean).join(' · ')}</span></span></button></li>`;
   const all = L.lamps(list);
   return `<section class="card stack"><h2>${t`Beleuchtung`}</h2>
-    ${all.length ? `<ul class="log plain">${all.map((x) => row(x[0])).join('')}</ul>` : `<p class="muted">${t`Hinterlege, wie deine Leuchten eingestellt sind. So findest du frühere Einstellungen wieder.`}</p>`}
+    ${all.length ? `<ul class="log plain">${all.map(row).join('')}</ul>` : `<p class="muted">${t`Hinterlege, wie deine Leuchten eingestellt sind. So findest du frühere Einstellungen wieder.`}</p>`}
     <div class="btns"><button class="btn soft" data-act="lightnew">${t`Einstellung hinterlegen`}</button></div></section>`;
 }
 function openLight(id) {
   const e = store.entries.find((x) => x.id === id);
   if (!e) return;
   const d = e.data;
-  const all = L.lamps(store.entries).find((x) => x.some((o) => o.id === id));
-  const prev = all[all.findIndex((x) => x.id === id) + 1];
-  const others = all.filter((x) => x.id !== id);
-  openSheet(esc(d.name), `<p class="muted">${[t`Eingestellt am ${dateFull(e.date)}`, lightFacts(d)].filter(Boolean).join(' · ')}</p>
+  const names = L.lampNames(d);
+  const own = L.history(store.entries, d.name);
+  const prev = own[own.findIndex((x) => x.id === id) + 1];
+  const others = L.history(store.entries).filter((x) => x.id !== id && names.some((n) => L.isFor(x.data, n)));
+  // Teile der Gruppe können inzwischen anders eingestellt sein
+  const moved = names.length < 2 ? [] : names.map((n) => [n, L.history(store.entries, n)[0]]).filter(([, x]) => x.id !== id);
+  openSheet(names.map((n) => lampLabel(n)).join(', '), `<p class="muted">${[t`Eingestellt am ${dateFull(e.date)}`, lightFacts(d)].filter(Boolean).join(' · ')}</p>
     ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Ändern“ ergänzen.`}</p>`}
+    ${moved.map(([n, x]) => `<p class="note small">${t`${esc(n)} hat seit ${dateFull(x.date)} eine neuere Einstellung.`}</p>`).join('')}
     ${d.note ? `<p>${esc(d.note)}</p>` : ''}
     ${d.file ? `<button type="button" class="btn soft" data-act="lightsave" data-id="${esc(id)}">${t`Exportdatei speichern`}</button>
     <p class="muted small">${t`Die Datei „${esc(d.file.name)}“ ist unverändert hinterlegt. Du kannst sie in der App deiner Leuchte wieder einlesen oder weitergeben.`}</p>` : ''}
-    ${others.length ? `<details><summary>${t`Weitere Einstellungen (${others.length})`}</summary><ul class="log plain">${others.map((o) => `<li><button type="button" data-act="light" data-id="${esc(o.id)}"><span>${dateFull(o.date)}<span class="muted small">${lightFacts(o.data)}</span></span></button></li>`).join('')}</ul></details>` : ''}
+    ${others.length ? `<details><summary>${t`Weitere Einstellungen (${others.length})`}</summary><ul class="log plain">${others.map((o) => `<li><button type="button" data-act="light" data-id="${esc(o.id)}"><span>${dateFull(o.date)}<span class="muted small">${[names.length > 1 || o.data.also ? esc(L.lampNames(o.data).join(', ')) : '', lightFacts(o.data)].filter(Boolean).join(' · ')}</span></span></button></li>`).join('')}</ul></details>` : ''}
     <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
   watchLight(d.channels);
 }
@@ -1543,15 +1553,20 @@ function openLightForm(d, e) {
   const all = L.lamps(store.entries);
   const read = d.channels?.length && !d.hand; // aus der Datei, wird nur angezeigt
   const first = d.hand ? d.channels[0]?.p : null;
-  // Dieselbe Leuchte noch einmal: bisherigen Namen vorschlagen
-  const name = d.name ?? (d.model ? all.find((x) => x[0].data.name.includes(d.model))?.[0].data.name ?? d.model : all.length === 1 ? all[0][0].data.name : '');
-  const lamps = [...new Set([...all.map((x) => x[0].data.name), ...store.entries.filter((x) => x.type === 'g' && G.isLight(x.data)).map((x) => x.data.name)])];
+  const known = L.uniqueNames([...all.flatMap((x) => x.names), ...store.entries.filter((x) => x.type === 'g' && G.isLight(x.data)).map((x) => x.data.name)]);
+  // Dieselbe Leuchte noch einmal: bisherige Leuchte samt Gruppe vorschlagen
+  const group = d.name ? all.find((x) => L.isFor({ name: x.names[0], also: x.names.slice(1) }, d.name)) : d.model ? all.find((x) => x.names.some((n) => n.includes(d.model))) : all.length === 1 ? all[0] : null;
+  const chosen = e ? L.lampNames(d) : group?.names ?? [d.name ?? d.model ?? (known.length === 1 ? known[0] : '')];
+  const isKnown = (n) => known.some((x) => x.toLowerCase() === n.toLowerCase());
+  const other = chosen.filter((n) => !isKnown(n)).join(', ');
   const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
   openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
     ${e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
-    ${pickField(t`Leuchte`, 'name', name, t`mit Platz, wenn du mehrere hast`, () => lamps)}
+    ${known.length ? `<fieldset class="values"><legend>${t`Gilt für`}</legend><div class="chips">${known.map((n) => `<label><input type="checkbox" name="lamp" value="${esc(n)}"${L.isFor({ name: '', also: chosen }, n) ? ' checked' : ''}><span>${lampLabel(n)}</span></label>`).join('')}</div>
+      <p class="muted small">${t`Laufen mehrere Leuchten gleich, wähle alle aus. AquaCalc zeigt sie dann gemeinsam.`}</p></fieldset>` : ''}
+    ${field(known.length ? t`Weitere Leuchte` : t`Leuchte`, 'name', other, t`mehrere mit Komma trennen`, 'text')}
     <label class="field"><span>${t`Eingestellt am`}</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
     ${field(t`Gesamtstärke`, 'level', input(d.level), t`%, falls eingestellt`)}
     ${read ? '' : `<fieldset class="values"><legend>${t`Tagesablauf`}</legend><div class="pair">${time(t`Licht an`, 'a', 0, '10:00')}${time(t`Volle Stärke ab`, 'b', 1, '12:00')}${time(t`Volle Stärke bis`, 'c', 2, '19:00')}${time(t`Licht aus`, 'd', 3, '21:00')}</div></fieldset>
@@ -1560,9 +1575,9 @@ function openLightForm(d, e) {
     return field(L.channelName(k), `ch:${k}`, p ? input(L.peak(p)) : '');
   }).join('')}</div></fieldset>`}
     <label class="field"><span>${t`Notiz`} <em>${t`z. B. Name des Programms`}</em></span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
-    const lamp = f.elements.name.value.trim();
+    const names = L.uniqueNames([...[...f.querySelectorAll('[name=lamp]:checked')].map((x) => x.value), ...f.elements.name.value.split(',')]);
     const date = readDate(f);
-    if (!lamp) return t`Bitte einen Namen für die Leuchte eingeben.`;
+    if (!names.length) return t`Bitte eine Leuchte auswählen oder eintragen.`;
     if (!date) return BAD_DATE;
     const rawLevel = f.elements.level.value.trim();
     const level = rawLevel ? C.parseNumber(rawLevel) : null;
@@ -1582,11 +1597,12 @@ function openLightForm(d, e) {
       if (!channels.length && !d.file && !f.elements.note.value.trim()) return t`Bitte mindestens einen Kanal oder eine Notiz eintragen.`;
     }
     // Je Leuchte und Tag eine Einstellung: ersetzen statt doppelt anlegen
-    const twin = store.entries.find((x) => x.type === 'l' && x.id !== e?.id && x.date === date && x.data.name.toLowerCase() === lamp.toLowerCase());
-    const data = { name: lamp, note: f.elements.note.value, channels, level, hand: !read, file: d.file ?? null };
-    const id = e?.id ?? twin?.id;
-    return change([{ ...(id && { id }), type: 'l', param: 'doc', date, value: channels.length, data }], e && twin ? [twin.id] : [],
-      twin ? t`Einstellung dieses Tages ersetzt` : t`Einstellung gespeichert`) ? '' : FAIL;
+    const { list, gone } = L.release(store.entries, names, date, e?.id);
+    const data = { name: names[0], also: names.slice(1), note: f.elements.note.value, channels, level, hand: !read, file: d.file ?? null };
+    const replaced = gone.length > 0;
+    const id = e?.id ?? gone.shift();
+    return change([{ ...(id && { id }), type: 'l', param: 'doc', date, value: channels.length, data }, ...list], gone,
+      replaced ? t`Einstellung dieses Tages ersetzt` : t`Einstellung gespeichert`) ? '' : FAIL;
   });
   if (read) watchLight(d.channels);
 }
@@ -1651,8 +1667,9 @@ function openGadgetForm(maker, e) {
 }
 /** Lichteinstellungen derselben Leuchte; verbunden sind sie über den Namen. */
 function gadgetLight(d) {
-  const [last] = L.lamps(store.entries).find((x) => x[0].data.name.toLowerCase() === d.name.toLowerCase()) ?? [];
-  return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>` : ''}
+  const [last] = L.history(store.entries, d.name);
+  const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
+  return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>` : ''}
     <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
 }
 function openGadget(id) {

@@ -92,6 +92,7 @@ export const HELP_EN = {
   'Speichere die Einstellung in der App deiner Leuchte als Datei, falls das geht.': 'Save the setting as a file in your light’s app, if it can do that.',
   'Öffne „Becken“ und tippe bei der Beleuchtung auf „Einstellung hinterlegen“.': 'Open “Tank” and, under the lighting, tap “Add light setting”.',
   'Tippe auf „Exportdatei auswählen“. Hast du keine Datei, nimm „Von Hand eintragen“.': 'Tap “Choose export file”. If you don’t have a file, use “Enter manually”.',
+  'Laufen mehrere Leuchten gleich, wähle bei „Gilt für“ alle aus.': 'If several lights run the same way, select them all under “Applies to”.',
   'Prüfe die Werte und tippe auf „Speichern“.': 'Check the values and tap “Save”.',
   'Mein Messgerät soll Werte selbst eintragen': 'I want my device to log values by itself',
   'Öffne „Becken“ und tippe auf „Gerät anlegen“.': 'Open “Tank” and tap “Add device”.',

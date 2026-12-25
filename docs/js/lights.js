@@ -66,7 +66,8 @@ export function cleanLight(d) {
   const data = text(d.file?.data, 1e6);
   const file = data && data.length <= Math.ceil(MAX_FILE / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)
     ? { name: text(d.file.name, 100) || 'export', data } : null;
-  return { name: text(d.name, 60), note: text(d.note, 500), channels, file,
+  const [name = '', ...also] = uniqueNames([d.name, ...(Array.isArray(d.also) ? d.also.slice(0, 20) : [])]);
+  return { name, ...(also.length && { also }), note: text(d.note, 500), channels, file,
     hand: d.hand === true && channels.every((c) => c.p.length === 4), // von Hand eingetragen, siehe ramp
     level: num(d.level) && d.level >= 0 && d.level <= 1000 ? round(d.level) : null }; // Gesamtstärke in Prozent
 }
@@ -167,12 +168,33 @@ export function litSpan(channels) {
 /** Von Hand: Anstieg von a bis b, volle Stärke bis c, aus um d. */
 export const ramp = ([a, b, c, d], v) => [[a, 0], [b, v], [c, v], [d, 0]];
 
-const lampKey = (e) => e.data.name.toLowerCase();
-/** Leuchten mit ihren Einstellungen, neueste zuerst. */
+const lampKey = (name) => name.toLowerCase();
+/** Alle Leuchten, für die eine Einstellung gilt. */
+export const lampNames = (d) => [d.name, ...(d.also ?? [])];
+export const isFor = (d, name) => lampNames(d).some((x) => lampKey(x) === lampKey(name));
+/** Namen ohne Leerstellen und ohne Doppelte, Groß- und Kleinschreibung zählt nicht. */
+export const uniqueNames = (list) => list.map((x) => text(x, 60)).filter((x, i, all) => x && all.findIndex((y) => lampKey(y) === lampKey(x)) === i);
+/** Einstellungen einer Leuchte, neueste zuerst; ohne Namen die aller Leuchten. */
+export const history = (entries, name) => entries.filter((x) => x.type === 'l' && (name === undefined || isFor(x.data, name)))
+  .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.updatedAt - a.updatedAt));
+/** Leuchten nach ihrer aktuellen Einstellung: [{ entry, names }]. Mehrere Namen heißt, sie laufen gemeinsam. */
 export function lamps(entries) {
-  const map = new Map();
-  for (const e of entries.filter((x) => x.type === 'l').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.updatedAt - a.updatedAt))) {
-    map.set(lampKey(e), [...(map.get(lampKey(e)) ?? []), e]);
+  const seen = new Set();
+  const out = [];
+  for (const entry of history(entries)) {
+    const names = lampNames(entry.data).filter((x) => !seen.has(lampKey(x)));
+    names.forEach((x) => seen.add(lampKey(x)));
+    if (names.length) out.push({ entry, names });
   }
-  return [...map.values()].sort((a, b) => a[0].data.name.localeCompare(b[0].data.name));
+  return out.sort((a, b) => a.names[0].localeCompare(b.names[0]));
+}
+/** Andere Einstellungen desselben Tages den Leuchten names wegnehmen: { list: geänderte Einträge, gone: überflüssige } */
+export function release(entries, names, date, id) {
+  const list = []; const gone = [];
+  for (const x of entries) {
+    if (x.type !== 'l' || x.id === id || x.date !== date || !names.some((n) => isFor(x.data, n))) continue;
+    const [name, ...also] = lampNames(x.data).filter((n) => !names.some((y) => lampKey(y) === lampKey(n)));
+    if (name) list.push({ ...x, data: { ...x.data, name, also } }); else gone.push(x.id);
+  }
+  return { list, gone };
 }

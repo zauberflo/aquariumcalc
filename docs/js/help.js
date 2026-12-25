@@ -134,6 +134,7 @@ export const TOPICS = [
         t`Speichere die Einstellung in der App deiner Leuchte als Datei, falls das geht.`,
         t`Öffne „Becken“ und tippe bei der Beleuchtung auf „Einstellung hinterlegen“.`,
         t`Tippe auf „Exportdatei auswählen“. Hast du keine Datei, nimm „Von Hand eintragen“.`,
+        t`Laufen mehrere Leuchten gleich, wähle bei „Gilt für“ alle aus.`,
         t`Prüfe die Werte und tippe auf „Speichern“.`,
       ],
       go: [t`Einstellung hinterlegen`, { act: 'lightnew' }] },
