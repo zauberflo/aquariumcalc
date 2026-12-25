@@ -185,7 +185,9 @@ details[open] summary::after { transform: rotate(90deg); }
 .chips label { position: relative; }
 .chips input { position: absolute; opacity: 0; inset: 0; }
 .chips span { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 13px; background: var(--sunk); font-weight: 600; font-size: .9375rem; }
-.chips input:checked + span { background: var(--accent); color: var(--on-accent); }
+.chips:empty { display: none; }
+.chips button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 13px; background: var(--sunk); font-weight: 600; font-size: .9375rem; text-align: left; }
+.chips button[aria-pressed=true], .chips input:checked + span { background: var(--accent); color: var(--on-accent); }
 .chips input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 form:has([name=kind] :is([value=note], [value=set]):checked) .only-ww { display: none; }
 .key.both { background: linear-gradient(90deg, var(--kh) 50%, var(--ca) 50%); }

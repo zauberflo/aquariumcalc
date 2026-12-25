@@ -718,6 +718,17 @@ function field(label, name, value = '', hint = '', mode = 'decimal') {
   return `<label class="field"><span>${label}${hint ? ` <em>${hint}</em>` : ''}</span>
     <input name="${name}" value="${esc(value)}" inputmode="${mode}" autocomplete="off"${mode === 'text' ? ' maxlength="60"' : ''}></label>`;
 }
+// Vorschläge unter einem Textfeld. Eigene Knöpfe statt <datalist>: Das zeigt nicht jeder Browser an.
+let picks = null; // {name, find}: Feld und passende Vorschläge zum Text, je Blatt höchstens eine Liste
+const pickField = (label, name, value, hint, find) => {
+  picks = { name, find };
+  return `${field(label, name, value, hint, 'text')}<div class="chips" id="picks">${pickButtons(value)}</div>`;
+};
+const pickButtons = (text) => picks.find(text.trim().toLowerCase()).map((x) => `<button type="button" data-act="pick" data-v="${esc(x)}" aria-pressed="${x.toLowerCase() === text.trim().toLowerCase()}">${esc(x)}</button>`).join('');
+function drawPicks() {
+  const box = $('#picks', sheet);
+  if (box) box.innerHTML = pickButtons($('form', sheet).elements[picks.name].value);
+}
 const segment = (act, active, items) => `<div class="seg" role="group">${items
   .map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === active}">${l}</button>`).join('')}</div>`;
 
@@ -1228,6 +1239,8 @@ function openSpecies(id) {
     <button type="button" class="btn soft" data-act="catalog">${t`Zurück zum Katalog`}</button>`);
 }
 
+/** Bis zu sechs Arten zum getippten Text. Steht die Art schon da, keine mehr. */
+const findSpecies = (text) => (text.length < 2 || S.matchSpecies(text) ? [] : S.searchSpecies(text).slice(0, 6).map((s) => s.name));
 function openAnimal(id, art) {
   const e = store.entries.find((x) => x.id === id);
   const pick = !e && S.speciesById(art);
@@ -1237,8 +1250,7 @@ function openAnimal(id, art) {
   openSheet(e ? esc(d.name) : t`Tier eintragen`, `${sp ? `${speciesNotes(sp, id, e.value)}<details><summary>${t`Pflege`}</summary><p class="muted"><i>${sp.la}</i></p>${speciesFacts(sp)}</details>` : ''}
     ${e ? `${photoGrid(photos.of(id))}<div class="btns"><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">${t`Foto hinzufügen`}</button>
       ${photos.of(id).length > 1 ? `<button type="button" class="btn soft" data-act="compare" data-owner="${esc(id)}">${t`Vergleichen`}</button>` : ''}</div>` : `<div class="photos" id="newphotos"></div><div class="btns"><button type="button" class="btn soft" data-act="newphoto">${t`Foto hinzufügen`}</button></div>`}
-    ${field(t`Name oder Art`, 'name', d.name ?? '', '', 'text').replace('<input', '<input list="species"')}
-    <datalist id="species">${S.SPECIES.map((s) => `<option value="${s.name}">${s.la}</option>`).join('')}</datalist>
+    ${pickField(t`Name oder Art`, 'name', d.name ?? '', '', findSpecies)}
     <div class="pair"><label class="field"><span>${t`Gruppe`}</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
     ${field(t`Anzahl`, 'count', input(e?.value ?? 1))}</div>
     <label class="field"><span>${t`Eingesetzt am`}</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
@@ -1533,13 +1545,13 @@ function openLightForm(d, e) {
   const first = d.hand ? d.channels[0]?.p : null;
   // Dieselbe Leuchte noch einmal: bisherigen Namen vorschlagen
   const name = d.name ?? (d.model ? all.find((x) => x[0].data.name.includes(d.model))?.[0].data.name ?? d.model : all.length === 1 ? all[0][0].data.name : '');
+  const lamps = [...new Set([...all.map((x) => x[0].data.name), ...store.entries.filter((x) => x.type === 'g' && G.isLight(x.data)).map((x) => x.data.name)])];
   const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
   openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
     ${e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
-    ${field(t`Leuchte`, 'name', name, t`mit Platz, wenn du mehrere hast`, 'text').replace('<input', '<input list="lamps"')}
-    <datalist id="lamps">${[...new Set([...all.map((x) => x[0].data.name), ...store.entries.filter((x) => x.type === 'g' && G.isLight(x.data)).map((x) => x.data.name)])].map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>
+    ${pickField(t`Leuchte`, 'name', name, t`mit Platz, wenn du mehrere hast`, () => lamps)}
     <label class="field"><span>${t`Eingestellt am`}</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
     ${field(t`Gesamtstärke`, 'level', input(d.level), t`%, falls eingestellt`)}
     ${read ? '' : `<fieldset class="values"><legend>${t`Tagesablauf`}</legend><div class="pair">${time(t`Licht an`, 'a', 0, '10:00')}${time(t`Volle Stärke ab`, 'b', 1, '12:00')}${time(t`Volle Stärke bis`, 'c', 2, '19:00')}${time(t`Licht aus`, 'd', 3, '21:00')}</div></fieldset>
@@ -1614,8 +1626,7 @@ function openGadgetForm(maker, e) {
   const m = G.MAKERS[maker];
   const d = e?.data ?? {};
   const probes = Direct.probesOf(maker);
-  openSheet(e ? t`Gerät ändern` : m.name, `${field(t`Gerät`, 'model', d.model ?? '', t`auswählen oder eintippen`, 'text').replace('<input', '<input list="models"')}
-    <datalist id="models">${m.models.map((x) => `<option value="${x}"></option>`).join('')}</datalist>
+  openSheet(e ? t`Gerät ändern` : m.name, `${pickField(t`Gerät`, 'model', d.model ?? '', m.models.length ? t`auswählen oder eintippen` : '', () => m.models)}
     ${field(t`Eigener Name`, 'name', d.name && d.name !== d.model ? d.name : '', t`freiwillig`, 'text')}
     ${field(t`IP-Adresse`, 'host', d.host ?? '', t`freiwillig, z. B. 192.168.1.20`, 'text')}
     ${probes.map((p) => field(t`Messfühler-Nummer: ${nameOf(p)}`, `n:${p}`, d.probes?.[p] ?? '', t`1 bis 32, nur für die direkte Abfrage im WLAN`, 'text')).join('')}
@@ -2000,6 +2011,7 @@ const actions = {
   lightmanual: () => openLightForm({ name: lampName }),
   lightedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openLightForm(e.data, e); },
   lightsave: (d) => { const file = store.entries.find((x) => x.id === d.id)?.data.file; if (file) saveFile(new Blob([fromB64(file.data)]), file.name); },
+  pick: (d) => { const i = $('form', sheet).elements[picks.name]; i.value = d.v; drawPicks(); $('#picks [aria-pressed=true]', sheet)?.focus({ preventScroll: true }); }, // nicht ins Feld, sonst klappt am Handy die Tastatur auf
   gadget: (d) => openGadget(d.id),
   gadgetnew: (d) => (d.maker ? openGadgetForm(d.maker) : openMakers()),
   gadgetedit: (d) => { const e = gadget(d.id); if (e) openGadgetForm(e.data.maker, e); },
@@ -2108,6 +2120,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.closest('#calc')) calcOutput();
   if (/^g:/.test(ev.target.name)) ownFactor(ev.target);
   if (ev.target.closest('#sheet')) effect();
+  if (ev.target.name === picks?.name && ev.target.closest('#sheet')) drawPicks();
   if (ev.target.id === 'catalog-q') drawCatalog();
 });
 sheet.addEventListener('change', (ev) => {
