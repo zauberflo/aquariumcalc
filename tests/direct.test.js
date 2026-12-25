@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanDevice, latest } from '../docs/js/devices.js';
-import { isLan, parseFrame, parseGhl, plausible, read, stateOf, wayOf } from '../docs/js/direct.js';
+import { isLan, lightWayOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, stateOf, wayOf } from '../docs/js/direct.js';
+import { parseLight } from '../docs/js/lights.js';
 
 const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p))).buffer;
 const SERIAL = 'RFTC000000000001';
@@ -74,4 +75,30 @@ test('Direkt: Zuständigkeit, Plausibilität, kaputte Nachrichten', () => {
   assert.deepEqual([plausible('temp', 77), plausible('temp', 0), plausible('temp', 300), plausible('ph', 8.1), plausible('ph', 0), plausible('ph', NaN)], [25, null, null, 8.1, null, null]);
   assert.equal(parseFrame(bytes('kurz\0')), null);
   assert.equal('probes' in cleanDevice({ maker: 'other', name: 'x', probes: { temp: 1 } }), false);
+});
+
+// Aufbau wie bei echten Leuchten, Namen und Werte erfunden
+const utf16 = (s) => [...s].flatMap((c) => [0, c.charCodeAt(0)]);
+function flareData({ mode = 3, value = 50 } = {}) {
+  const names = [2, ...utf16('Alt'), 0, 0, 0, ...utf16('Riff'), 0, 0, 1];
+  const point = (min, ...l) => [min >> 8, min & 255, ...l];
+  return [45, mode, 0, names.length, ...names, 0, 0, 162, 228, 3, ...point(0, 0, 0, 0, 0, 0, 0, 0), ...point(720, 40, 40, 85, value, 0, 0, 65), ...point(1320, 0, 0, 0, 0, 0, 0, 0), 67, 0, 0, 0, 0, 7];
+}
+const flare = (data) => (s) => (s.includes('\0get\0config') ? [bytes('RFRFL00000000001\0refresh\0config\0\0x\0')] : [bytes('RFRFL00000000001\0rfRefresh\0preciseData\0aquacalc\0', data)]);
+
+test('Direkt: Reef Flare liefert das laufende Programm als Lichteinstellung', async () => {
+  const d = device({ maker: 'reeffactory', model: 'Reef Flare Pro L' });
+  await withDevice(flare(flareData()), async (seen) => {
+    const got = parseLight(await readLight(d));
+    assert.deepEqual(seen.sent.map((s) => s.split('\0').slice(1, 3).join('/')), ['get/config', 'rfConnect/join']); // nichts verstellen
+    assert.deepEqual([got.note, got.level, got.channels.length, seen.closed], ['Riff', 67, 7, 1]);
+    assert.deepEqual(got.channels.find((c) => c.k === 'indigo').p, [[0, 0], [720, 85], [1320, 0]]);
+    assert.deepEqual(got.channels.find((c) => c.k === 'white').p[1], [720, 65]);
+  });
+  await withDevice(flare(flareData({ mode: 1 })), () => assert.rejects(readLight(d), /nur das laufende Programm/));
+  await withDevice(thermo(24300), () => assert.rejects(readLight(d), /anderes Gerät/));
+  const raw = new Uint8Array(flareData());
+  for (let n = 0; n < raw.length - 6; n++) assert.equal(parseFlare(raw.slice(0, n)), null, String(n));
+  assert.equal(parseFlare(new Uint8Array(flareData({ value: 200 }))), null);
+  assert.deepEqual([lightWayOf(THERMO), wayOf(d), lightWayOf(device({ maker: 'redsea', model: 'ReefLED' }))], [undefined, undefined, undefined]);
 });

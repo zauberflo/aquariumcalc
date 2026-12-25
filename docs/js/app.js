@@ -1561,7 +1561,7 @@ function openLightForm(d, e) {
   const other = chosen.filter((n) => !isKnown(n)).join(', ');
   const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
   openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
-    ${e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
+    ${d.live ? `<p class="ok">${t`Programm aus der Leuchte gelesen. Prüfe es und tippe auf „Speichern“.`}</p>` : e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
     : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
     ${read ? lightChart(d.channels) : ''}
     ${known.length ? `<fieldset class="values"><legend>${t`Gilt für`}</legend><div class="chips">${known.map((n) => `<label><input type="checkbox" name="lamp" value="${esc(n)}"${L.isFor({ name: '', also: chosen }, n) ? ' checked' : ''}><span>${lampLabel(n)}</span></label>`).join('')}</div>
@@ -1666,10 +1666,13 @@ function openGadgetForm(maker, e) {
   });
 }
 /** Lichteinstellungen derselben Leuchte; verbunden sind sie über den Namen. */
-function gadgetLight(d) {
+function gadgetLight(id, d) {
   const [last] = L.history(store.entries, d.name);
   const mates = last ? L.lampNames(last.data).filter((x) => x.toLowerCase() !== d.name.toLowerCase()) : [];
   return `${last ? `<ul class="log plain"><li><button type="button" data-act="light" data-id="${esc(last.id)}"><span>${t`Lichteinstellung`}<span class="muted small">${[mates.length && t`gemeinsam mit ${esc(mates.join(', '))}`, t`seit ${dateFull(last.date)}`, lightFacts(last.data)].filter(Boolean).join(' · ')}</span></span></button></li></ul>` : ''}
+    ${Direct.lightWayOf(d) ? (Direct.isLan(d.host) ? `<button type="button" class="btn" data-act="lightread" data-id="${esc(id)}">${t`Programm im WLAN auslesen`}</button>
+    <p class="muted small">${t`AquaCalc liest das laufende Programm und verstellt nichts. Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis.`}</p>`
+    : `<p class="note small">${t`Trag unter „Gerät ändern“ die IP-Adresse aus deinem Heimnetz ein, dann kann AquaCalc das Programm der Leuchte auslesen.`}</p>`) : ''}
     <button type="button" class="btn soft" data-act="lightnew" data-name="${esc(d.name)}">${last ? t`Neue Einstellung hinterlegen` : t`Einstellung hinterlegen`}</button>`;
 }
 function openGadget(id) {
@@ -1690,7 +1693,7 @@ function openGadget(id) {
     ${book.map((p) => `<button type="button" class="btn soft" data-act="gadgetbook" data-param="${p}" data-value="${now[p].value}">${t`${withUnit(p, now[p].value)} als Messung von heute eintragen`}</button>`).join('')}
     ${way ? gadgetDirect(id, d, way) : ''}
     ${!way && have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
-    ${G.isLight(d) ? gadgetLight(d) : ''}
+    ${G.isLight(d) ? gadgetLight(id, d) : ''}
     ${d.host ? `${outLink(`http://${d.host}`, t`Seite des Geräts öffnen`)}<p class="muted small">${t`Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.`}</p>` : ''}
     ${!G.givesOf(d) && !d.key ? `<p class="muted small">${t`Dieses Gerät misst keine Wasserwerte. Eine Verbindung zu Home Assistant brauchst du dafür nicht.`}</p>`
     : Feed.available ? `<button type="button" class="btn soft" data-act="gadgetlink" data-id="${esc(id)}">${d.key ? t`Verbindung ansehen oder ändern` : t`Messwerte über Home Assistant holen`}</button>` : ''}
@@ -1705,8 +1708,10 @@ function gadgetDirect(id, d, way) {
     <p class="muted small">${t`Geht in Chrome am Computer und an Android, wenn du im selben WLAN bist. Chrome fragt einmal um Erlaubnis. Danach liest AquaCalc das Gerät bei jedem Öffnen aus. Am iPhone nimmst du den Weg über Home Assistant.`}
     ${way.untested ? t`Diese Abfrage ist nach der Beschreibung des Herstellers gebaut und noch an keinem echten Gerät geprüft.` : ''}</p>`;
 }
-async function readGadget(id, btn) {
+/** Liest aus und übergibt das Ergebnis an done, solange das Blatt noch offen ist. */
+async function readNow(id, btn, read, done) {
   const e = gadget(id);
+  const label = btn.textContent;
   const form = btn.closest('form');
   const out = $('.error', form);
   if (!e) return;
@@ -1715,16 +1720,22 @@ async function readGadget(id, btn) {
   out.textContent = '';
   btn.textContent = t`Wird ausgelesen …`;
   try {
-    await Direct.read(id, e.data);
-    if (view === 'tank') render();
-    if (form.isConnected && sheet.open) openGadget(id);
+    const got = await read(e.data);
+    if (form.isConnected && sheet.open) done(got, e.data);
   } catch (err) {
     if (!err.shown) console.warn(err);
     out.textContent = err.shown ? err.message : t`Das Auslesen ist fehlgeschlagen.`;
-    btn.textContent = t`Jetzt im WLAN auslesen`;
+    btn.textContent = label;
     btn.disabled = false;
   }
 }
+const readGadget = (id, btn) => readNow(id, btn, async (d) => { await Direct.read(id, d); if (view === 'tank') render(); }, () => openGadget(id));
+/** Programm der Leuchte zum Prüfen und Speichern zeigen, außer es steht schon so da */
+const readLamp = (id, btn) => readNow(id, btn, async (d) => L.parseLight(await Direct.readLight(d)), (got, d) => {
+  const [last] = L.history(store.entries, d.name);
+  const same = last && last.data.level === got.level && JSON.stringify(last.data.channels) === JSON.stringify(got.channels);
+  if (same) { openGadget(id); toast(t`Unverändert seit ${dateFull(last.date)}`); } else openLightForm({ ...got, name: d.name, live: true });
+});
 /** Geräte im WLAN beim Öffnen auslesen, aber nur, wenn die Erlaubnis schon da ist. Unterwegs bleibt es still. */
 let reading = false;
 async function readGadgets() {
@@ -2036,6 +2047,7 @@ const actions = {
   gadgetedit: (d) => { const e = gadget(d.id); if (e) openGadgetForm(e.data.maker, e); },
   gadgetdelete: (d) => askDeleteGadget(d.id),
   gadgetread: (d, btn) => readGadget(d.id, btn),
+  lightread: (d, btn) => readLamp(d.id, btn),
   gadgetlink: (d) => openGadgetLink(d.id),
   gadgetoff: (d) => {
     const e = gadget(d.id);
