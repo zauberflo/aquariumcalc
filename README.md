@@ -38,6 +38,7 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
 | `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |
+| `docs/js/species-pictures.js`, `docs/species/` | Mini-Bilder der Arten von iNaturalist mit Urheber und Lizenz (CC0, CC BY, CC BY-SA) |
 | `docs/js/photos.js` | Fotos in der IndexedDB, Angaben und Markierungen für den Abgleich |
 | `docs/js/viewer.js` | Fotos groß ansehen, zoomen und zwei Aufnahmen vergleichen |
 | `docs/js/exif.js` | Aufnahmetag aus dem Foto lesen |

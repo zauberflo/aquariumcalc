@@ -861,4 +861,10 @@ export const EN = {
   'Den Zugriff selbst entziehst du AquaCalc in deinem Google-Konto unter Sicherheit.': 'You can remove AquaCalc’s access itself in your Google account under Security.',
   'Alle Einträge, Fotos und Einstellungen dieses Aquariums werden auf allen Geräten mit deinem Profil gelöscht. Das lässt sich nicht rückgängig machen. Deine anderen Aquarien bleiben.': 'All entries, photos and settings of this aquarium will be deleted on all devices with your profile. This can’t be undone. Your other aquariums stay.',
   'Dein Profil bleibt mit allen gesicherten Aquarien bestehen, du wirst hier nur abgemeldet.': 'Your profile stays with all backed-up aquariums; you’re only signed out here.',
+
+  /* Bilder der Arten */
+  'Foto: {0}': 'Photo: {0}',
+  'zugeschnitten und verkleinert': 'cropped and resized',
+  'Das Bild zeigt eine Koralle der Gattung {0}.': 'The picture shows a coral of the genus {0}.',
+  'Foto wieder entfernen': 'Remove photo again',
 };
