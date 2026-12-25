@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanDevice, latest } from '../docs/js/devices.js';
-import { isLan, lightWayOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, stateOf, wayOf } from '../docs/js/direct.js';
-import { parseLight } from '../docs/js/lights.js';
+import { isLan, isProgram, isProgramName, lightWayOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, readPrograms, stateOf, wayOf, writeProgram } from '../docs/js/direct.js';
+import { daySum, flarePoints, parseLight } from '../docs/js/lights.js';
 
 const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p))).buffer;
 const SERIAL = 'RFTC000000000001';
@@ -15,7 +15,7 @@ async function withDevice(answer, run) {
   globalThis.WebSocket = class {
     constructor(url, protocol) { Object.assign(seen, { url, protocol }); this.readyState = 1; setTimeout(() => (answer ? this.onopen() : this.onerror())); }
     send(data) {
-      const s = typeof data === 'string' ? data : new TextDecoder().decode(data);
+      const s = typeof data === 'string' ? data : Buffer.from(data).toString('latin1');
       seen.sent.push(s);
       for (const a of answer(s)) setTimeout(() => this.onmessage({ data: a }));
     }
@@ -101,4 +101,107 @@ test('Direkt: Reef Flare liefert das laufende Programm als Lichteinstellung', as
   for (let n = 0; n < raw.length - 6; n++) assert.equal(parseFlare(raw.slice(0, n)), null, String(n));
   assert.equal(parseFlare(new Uint8Array(flareData({ value: 200 }))), null);
   assert.deepEqual([lightWayOf(THERMO), wayOf(d), lightWayOf(device({ maker: 'redsea', model: 'ReefLED' }))], [undefined, undefined, undefined]);
+});
+
+/** Nachgebaute Leuchte, die Änderungen annimmt; deaf = Unterthema, das sie überhört */
+function lamp({ deaf, slots = ['Alt', 'Riff', ''] } = {}) {
+  const run = { points: [[0, 0, 0, 0, 0, 0, 0, 0], [720, 40, 40, 85, 50, 0, 0, 65], [1440, 0, 0, 0, 0, 0, 0, 0]], level: 67 };
+  const me = { slots: [...slots], slot: 1, programs: [run, run, { points: [], level: 0 }], raw: [] };
+  const state = () => {
+    const names = [me.slots.length, ...me.slots.flatMap((s, i) => [...utf16(s), 0, 0, Number(i === me.slot)])];
+    const { points, level } = me.programs[me.slot];
+    return bytes('RFRFL00000000001\0rfRefresh\0preciseData\0x\0', [45, 3, 0, names.length, ...names, ...int(41700), points.length, ...points.flatMap(([m, ...l]) => [m >> 8, m & 255, ...l]), level, 0, 0, 0, 0, 7]);
+  };
+  const points = (b, at) => Array.from({ length: b[at] }, (_, i) => { const x = b.slice(at + 1 + i * 9, at + 10 + i * 9); return [x[0] * 256 + x[1], ...x.slice(2)]; });
+  me.answer = (raw) => {
+    if (raw.includes('\0get\0config')) return [bytes('RFRFL00000000001\0refresh\0config\0\0x\0')];
+    if (raw.includes('rfConnect')) return [state()];
+    const { topic, data } = parseFrame(new Uint8Array([...raw].map((c) => c.charCodeAt(0))).buffer);
+    const b = [...data];
+    me.raw.push([topic, b]);
+    if (topic === `rfPrecise/${deaf}`) return [];
+    if (topic === 'rfPrecise/select') me.slot = b[0];
+    if (topic === 'rfPrecise/update') me.programs[b[0]] = { points: points(b, 5), level: b[6 + b[5] * 9] };
+    if (topic === 'rfPrecise/restore') {
+      const end = 7 + b[6] * 9;
+      me.programs[b[0]] = { points: points(b, 6), level: b[end] };
+      me.slots[b[0]] = String.fromCharCode(...b.slice(end + 1, -3).filter((_, i) => i % 2));
+    }
+    return [state()];
+  };
+  return me;
+}
+const FLARE = device({ maker: 'reeffactory', model: 'Reef Flare Pro L' });
+const DAY = [[0, 0, 0, 0, 0, 0, 0, 0], [660, 0, 0, 0, 0, 0, 0, 0], [780, 30, 30, 60, 70, 0, 0, 40], [1290, 0, 0, 0, 0, 0, 0, 0], [1440, 0, 0, 0, 0, 0, 0, 0]];
+
+test('Reef Flare: Gesamtstärke ändern und Programm wählen', async () => {
+  const me = lamp();
+  await withDevice(me.answer, async () => {
+    const before = await readPrograms(FLARE);
+    assert.deepEqual([before.slots, before.slot, before.level, me.raw.length], [['Alt', 'Riff', ''], 1, 67, 0]);
+    const after = await writeProgram(FLARE, before, { kind: 'update', points: before.points, level: 60 });
+    assert.deepEqual([after.level, after.points], [60, before.points]);
+    // Platz, Zeiger, Punkte, Gesamtstärke, 0: genau so schickt es die Webseite der Leuchte
+    assert.deepEqual(me.raw, [['rfPrecise/update', [1, ...int(41700), 3, ...before.points.flatMap(([m, ...l]) => [m >> 8, m & 255, ...l]), 60, 0]]]);
+    // Der gezeigte Stand gilt nicht mehr: nichts schreiben
+    await assert.rejects(writeProgram(FLARE, before, { kind: 'select', slot: 0 }), /inzwischen anders/);
+    assert.equal(me.raw.length, 1);
+    assert.equal((await writeProgram(FLARE, after, { kind: 'select', slot: 0 })).slot, 0);
+    assert.deepEqual(me.raw[1], ['rfPrecise/select', [0, 0]]);
+  });
+});
+
+test('Reef Flare: Programm anlegen, auf dem ersten freien Platz', async () => {
+  const me = lamp();
+  await withDevice(me.answer, async () => {
+    const before = await readPrograms(FLARE);
+    const after = await writeProgram(FLARE, before, { kind: 'create', name: 'Riff 2', points: DAY, level: 55 });
+    assert.deepEqual([after.slots, after.slot, after.level, after.points], [['Alt', 'Riff', 'Riff 2'], 2, 55, DAY]);
+    assert.deepEqual(me.raw.map((x) => x[0]), ['rfPrecise/select', 'rfPrecise/restore']);
+    assert.deepEqual(me.raw[1][1].slice(0, 7), [2, 11, 0, 21, 30, 55, 5]); // Licht von 11:00 bis 21:30
+    assert.deepEqual(me.raw[1][1].slice(-16), [55, ...utf16('Riff 2'), 0, 0, 0]);
+    await assert.rejects(writeProgram(FLARE, after, { kind: 'create', name: 'Voll', points: DAY, level: 55 }), /belegt/);
+  });
+});
+
+test('Reef Flare: ohne Bestätigung kein Erfolg, und nie auf dem leeren Platz stehen bleiben', async () => {
+  const me = lamp({ deaf: 'restore' });
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms, ...a) => wait(f, ms === 3000 ? 20 : ms, ...a);
+  try {
+    await withDevice(me.answer, async () => {
+      const before = await readPrograms(FLARE);
+      await assert.rejects(writeProgram(FLARE, before, { kind: 'create', name: 'Neu', points: DAY, level: 55 }), /läuft wieder das bisherige/);
+      assert.equal(me.slot, 1);
+    });
+    const other = lamp({ deaf: 'update' });
+    await withDevice(other.answer, async () => {
+      const before = await readPrograms(FLARE);
+      await assert.rejects(writeProgram(FLARE, before, { kind: 'update', points: DAY, level: 55 }), /nicht bestätigt/);
+      assert.equal(other.raw.length, 1); // nicht noch einmal schreiben, nur nachfragen
+    });
+  } finally { globalThis.setTimeout = wait; }
+});
+
+test('Reef Flare: Grenzen eines Programms', async () => {
+  const good = { points: DAY, level: 55 };
+  assert.ok(isProgram(good));
+  const swap = (i, x) => ({ ...good, points: DAY.map((p, n) => (n === i ? x : p)) });
+  for (const bad of [{ ...good, level: 101 }, { ...good, level: 5.5 }, { ...good, points: DAY.slice(1) }, { ...good, points: DAY.slice(0, -1) }, { ...good, points: [] },
+    swap(2, [660, ...DAY[2].slice(1)]), swap(2, [780, 30]), swap(2, [780, 30, 30, 101, 0, 0, 0, 0]), swap(2, [780, 30, 30, NaN, 0, 0, 0, 0]),
+    { ...good, points: [DAY[0], ...Array.from({ length: 30 }, (_, i) => [i + 1, 0, 0, 0, 0, 0, 0, 0]), DAY.at(-1)] }]) assert.equal(isProgram(bad), false);
+  assert.deepEqual(['Riff', 'x'.repeat(16), 'x'.repeat(17), '', ' a', 'a\u0000b'].map(isProgramName), [true, true, false, false, false, false]);
+  const me = lamp();
+  await withDevice(me.answer, async () => {
+    const before = await readPrograms(FLARE);
+    await assert.rejects(writeProgram(FLARE, before, { kind: 'update', points: DAY, level: 101 }), /Grenzen/);
+    assert.equal(me.raw.length, 0);
+  });
+});
+
+test('Reef Flare: Lichtmenge vergleichen und hinterlegte Einstellung als Vorlage', () => {
+  const { channels } = parseLight(JSON.stringify({ n: 'x', intensity: 50, Points: DAY.map(([at, ...l]) => ({ t: at, l: l.map((v) => v / 100) })) }));
+  assert.deepEqual(flarePoints(channels), DAY);
+  assert.equal(flarePoints(channels.slice(1)), null);
+  assert.ok(Math.abs(daySum(channels, 60) / daySum(channels, 50) - 1.2) < 1e-9);
 });

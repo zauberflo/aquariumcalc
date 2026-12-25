@@ -139,6 +139,16 @@ export const TOPICS = [
         t`Prüfe die Werte und tippe auf „Speichern“.`,
       ],
       go: [t`Einstellung hinterlegen`, { act: 'lightnew' }] },
+    { key: 'programme', title: t`Ich will das Programm meiner Reef Flare ändern`,
+      steps: [
+        t`Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome, im selben WLAN wie die Leuchte.`,
+        t`Tippe auf die Leuchte und dann auf „Programme der Leuchte ändern“.`,
+        t`Wähle bei „Auch ändern“ weitere Leuchten, die gleich laufen sollen.`,
+        t`Tippe ein anderes Programm an oder nimm „Gesamtstärke ändern“, „Programm bearbeiten“, „Programm kopieren“ oder „Neues Programm“.`,
+        t`Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.`,
+      ],
+      note: t`Ändere Licht in kleinen Schritten, sonst können Korallen Schaden nehmen. Mit „Zurück zum vorherigen Stand“ machst du die letzte Änderung rückgängig.`,
+      go: [t`Zum Becken`, show('tank')] },
     { key: 'geraete', title: t`Mein Messgerät soll Werte selbst eintragen`,
       steps: [
         t`Öffne „Becken“ und tippe auf „Gerät anlegen“.`,

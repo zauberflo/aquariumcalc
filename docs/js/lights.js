@@ -76,7 +76,7 @@ export function cleanLight(d) {
 
 // Reef Factory Reef Flare Pro, JSON. Programm: {"Points":[{"t":Minute,"l":[7 Anteile 0–1]}],"intensity":Prozent},
 // Zeitprogramm mit festem Licht: {"n":Name,"s":…,"l":[7 Anteile],"intensity":Prozent}
-const FLARE = ['uv', 'violet', 'indigo', 'blue', 'green', 'red', 'white'];
+export const FLARE = ['uv', 'violet', 'indigo', 'blue', 'green', 'red', 'white'];
 function readFlare(d) {
   const points = Array.isArray(d?.Points) ? d.Points : Array.isArray(d?.l) ? [{ t: 0, l: d.l }, { t: DAY, l: d.l }] : null;
   if (!points?.length || !points.every((x) => num(x?.t) && Array.isArray(x.l) && x.l.length === FLARE.length && x.l.every(num))) return null;
@@ -163,6 +163,16 @@ export function litSpan(channels) {
     });
   }
   return from < to ? { from, to } : null;
+}
+
+/** Lichtmenge eines Tages: Fläche unter allen Kanälen mal Gesamtstärke, nur zum Vergleichen */
+export const daySum = (channels, level) => channels.reduce((sum, { p }) => sum + wholeDay(p).reduce((a, [x, v], i, all) => (i ? a + ((v + all[i - 1][1]) / 2) * (x - all[i - 1][0]) : 0), 0), 0) * ((level ?? 100) / 100);
+
+/** Hinterlegte Einstellung als Punkte der Reef Flare [[Minute, 7 × Prozent]]; null, wenn sie nicht genau dazu passt */
+export function flarePoints(channels) {
+  const own = FLARE.map((k) => channels.find((c) => c.k === k)?.p);
+  if (channels.length !== FLARE.length || own.some((p) => !p || p.length !== own[0].length || p.some((x, i) => x[0] !== own[0][i][0]))) return null;
+  return own[0].map(([at], i) => [at, ...own.map((p) => Math.round(p[i][1]))]);
 }
 
 /** Von Hand: Anstieg von a bis b, volle Stärke bis c, aus um d. */
