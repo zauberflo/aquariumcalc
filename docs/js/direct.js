@@ -49,6 +49,45 @@ async function thermoControl(link) {
   return { temp: new DataView(data.buffer).getInt32(0) / 1000 };
 }
 
+// --- Reef Factory Reef Flare ---
+// An zwei echten Leuchten (Reef Flare Pro L, Firmware 1.0.0) mitgelesen: Auf „rfConnect/join“ folgt „rfRefresh/preciseData“.
+// Daten: Gehäusetemperatur, Betriebsart (3 = Programme), Länge der Namensliste (2 Bytes), Namensliste, Uhrzeit des Zeigers
+// auf der Webseite (4 Bytes), Zahl der Punkte, je Punkt Minute (2 Bytes) und sieben Kanäle in Prozent, Gesamtstärke.
+// Namensliste: Anzahl, dann je Name UTF-16 bis NUL und ein Byte, das beim laufenden Programm 1 ist.
+/** Laufendes Programm in der Form der Exportdatei, siehe readFlare in lights.js; null, wenn etwas nicht passt */
+export function parseFlare(data) {
+  const v = new DataView(data.buffer, data.byteOffset, data.length);
+  try {
+    if (v.getUint8(1) !== 3) return null;
+    const end = 4 + v.getUint16(2);
+    let at = 5;
+    let name = '';
+    for (let i = v.getUint8(4); i > 0; i--) {
+      let s = '';
+      for (let c = v.getUint16(at); c; c = v.getUint16(at)) { s += String.fromCharCode(c); at += 2; }
+      if (v.getUint8(at + 2) === 1) name = s;
+      at += 3;
+    }
+    if (at !== end) return null;
+    at += 4;
+    const points = [];
+    for (let i = v.getUint8(at++); i > 0; i--, at += 9) points.push({ t: v.getUint16(at), l: Array.from({ length: 7 }, (_, k) => v.getUint8(at + 2 + k) / 100) });
+    const intensity = v.getUint8(at);
+    const ok = points.length && intensity <= 100 && points.every((x, i) => x.t <= 1440 && x.t >= (points[i - 1]?.t ?? 0) && x.l.every((y) => y <= 1));
+    return ok ? { n: name, Points: points, intensity } : null;
+  } catch { return null; } // zu kurz
+}
+async function reefFlare(link) {
+  link.send(enc.encode('0000000000000000\0get\0config\0\0\0'));
+  const { serial } = await link.next((raw) => { const f = parseFrame(raw); return f?.topic === 'refresh/config' && f; });
+  if (!serial.startsWith('RFRF')) throw fail(t`Unter dieser IP-Adresse antwortet ein anderes Gerät von Reef Factory.`);
+  link.send(enc.encode(`${serial}\0rfConnect\0join\0aquacalc\0${serial}\0\0`));
+  const { data } = await link.next((raw) => { const f = parseFrame(raw); return f?.topic.startsWith('rfRefresh/') && f; });
+  const got = parseFlare(data);
+  if (!got) throw fail(t`AquaCalc kann nur das laufende Programm lesen. Steht die Leuchte auf „Programme“?`);
+  return got;
+}
+
 // --- GHL ProfiLux 4 ---
 // GHL API: „GET SENSOR[0] ACTVALUE“ → „ACK <24.412>“, Fehler als „NACK (-105)“. Nach der Beschreibung gebaut, an keinem
 // echten Gerät geprüft. Welcher Messfühler was misst, trägt der Nutzer ein (ab 1, die Schnittstelle zählt ab 0).
@@ -77,6 +116,9 @@ const WAYS = {
 /** Weg für dieses Gerät oder undefined. Mit Verbindung über Home Assistant bleibt es dabei: Reef Factory erlaubt nur einen Zugriff. */
 export const wayOf = (d) => { const w = WAYS[d.maker]; return w && !d.key && w.fits(d) ? w : undefined; };
 export const probesOf = (maker) => WAYS[maker]?.probes ?? [];
+
+/** Leuchten, deren Programm sich auslesen lässt */
+export const lightWayOf = (d) => (d.maker === 'reeffactory' && /flare/i.test(d.model || d.name) ? { path: '/controler', protocol: 'arduino', read: reefFlare, light: true } : undefined);
 
 const states = new Map(); // Kennung des Eintrags → {state: 'ok', at, hours, host}, gleiche Form wie in feed.js
 export const stateOf = (id, d) => { const s = states.get(id); return s?.host === d.host ? s : undefined; };
@@ -123,24 +165,31 @@ function connect(url, protocol, openMs) {
 }
 const SILENT = t`Das Gerät antwortet nicht. Bist du im selben WLAN, und stimmt die IP-Adresse? Es kann auch sein, dass gerade eine andere App damit verbunden ist.`;
 const BLOCKED = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder den Weg über Home Assistant.`;
+const BLOCKED_LIGHT = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder die Exportdatei der Leuchte.`;
 const DENIED = t`Der Zugriff auf Geräte im WLAN ist für AquaCalc gesperrt. Erlaube ihn in Chrome in den Einstellungen dieser Website.`;
 
-/** Liest ein Gerät aus und merkt sich den Stand. Fehler tragen einen Text für den Nutzer. */
-export async function read(id, d) {
-  const way = wayOf(d);
+/** Verbindet sich, liest einmal und trennt wieder. Fehler tragen einen Text für den Nutzer. */
+async function ask(way, d) {
   if (!way || !isLan(d.host)) throw fail(t`Dafür braucht das Gerät eine IP-Adresse aus deinem Heimnetz, zum Beispiel 192.168.1.20.`);
   const allowed = await permission();
   if (allowed === 'denied') throw fail(DENIED);
   let link;
-  let raw;
   try {
     // Solange Chrome um Erlaubnis fragt, wartet die Verbindung
     link = await connect(`ws://${d.host}${way.path}`, way.protocol, allowed === 'prompt' ? 6e4 : 8000);
-    raw = await way.read(link, d);
+    return await way.read(link, d);
   } catch (e) {
-    if (e.message === SILENT) throw fail(allowed === null ? `${SILENT} ${BLOCKED}` : (await permission()) === 'denied' ? DENIED : SILENT);
+    const blocked = way?.light ? BLOCKED_LIGHT : BLOCKED;
+    if (e.message === BLOCKED) throw fail(blocked);
+    if (e.message === SILENT) throw fail(allowed === null ? `${SILENT} ${blocked}` : (await permission()) === 'denied' ? DENIED : SILENT);
     throw e;
   } finally { link?.close(); }
+}
+/** Laufendes Programm einer Leuchte, für parseLight in lights.js */
+export const readLight = async (d) => JSON.stringify(await ask(lightWayOf(d), d));
+/** Liest Messwerte aus und merkt sich den Stand. */
+export async function read(id, d) {
+  const raw = await ask(wayOf(d), d);
   const at = Date.now();
   // Stunde 0: Aus einzelnen Blicken wird keine Spanne über 24 Stunden
   const hours = Object.entries(raw).map(([param, v]) => [param, plausible(param, v)]).filter(([, v]) => v !== null)

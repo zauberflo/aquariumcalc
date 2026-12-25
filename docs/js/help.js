@@ -131,7 +131,8 @@ export const TOPICS = [
       go: [t`Zum Becken`, show('tank')] },
     { key: 'licht', title: t`Ich will mir meine Lichteinstellung merken`,
       steps: [
-        t`Speichere die Einstellung in der App deiner Leuchte als Datei, falls das geht.`,
+        t`Reef Flare: Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an und tippe in Chrome auf „Programm im WLAN auslesen“. Dann entfallen die nächsten drei Schritte.`,
+        t`Andere Leuchte oder iPhone: Speichere die Einstellung in der App deiner Leuchte als Datei, falls das geht.`,
         t`Öffne „Becken“ und tippe bei der Beleuchtung auf „Einstellung hinterlegen“.`,
         t`Tippe auf „Exportdatei auswählen“. Hast du keine Datei, nimm „Von Hand eintragen“.`,
         t`Laufen mehrere Leuchten gleich, wähle bei „Gilt für“ alle aus.`,
