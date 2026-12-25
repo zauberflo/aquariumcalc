@@ -9,6 +9,8 @@ import { lineChart } from './chart.js';
 import { createTools } from './tools.js';
 import { LANGS, lang, locale, saveLang, t } from './i18n.js';
 import * as I from './icp.js';
+import * as L from './lights.js';
+import { fromB64, toB64 } from './crypt.js';
 import * as S from './species.js';
 import { createPhotos, shrink } from './photos.js';
 import { createViewer, growthPair, span } from './viewer.js';
@@ -98,6 +100,9 @@ function demoData() {
   doc('a', -200, 1, { name: 'Acropora millepora', art: 'acropora-millepora', group: 'coral', note: '', gone: '' });
   doc('i', -90, 6, { lab: t`Beispiellabor`, values: { ca: 418, mg: 1320, k: 402, i: 61, zn: 6, cu: 2.1 } });
   doc('i', -15, 10, { lab: t`Beispiellabor`, values: { ca: 409, mg: 1265, k: 391, sr: 7.4, b: 4.6, i: 38, zn: 14, cu: 1.8, ba: 12, mo: 11 } });
+  const curve = (list) => list.map(([k, v]) => ({ k, p: [[0, 0], [600, 0], [720, v], [1140, v], [1260, v / 10], [1320, 0], [1440, 0]] }));
+  doc('l', -120, 7, { name: 'Reef Flare Pro', level: 60, channels: curve([['uv', 60], ['violet', 60], ['indigo', 70], ['blue', 70], ['green', 10], ['red', 5], ['white', 25]]) });
+  doc('l', -30, 7, { name: 'Reef Flare Pro', level: 70, channels: curve([['uv', 80], ['violet', 80], ['indigo', 90], ['blue', 85], ['green', 10], ['red', 5], ['white', 15]]) });
   return { settings: cleanSettings({ name: t`Wohnzimmer`, updatedAt: 1 }), entries };
 }
 
@@ -133,7 +138,7 @@ const views = {
     const all = store.entries.filter((e) => e.date >= from && !['a', 'r'].includes(e.type));
     if (histTab === 'values') return tabs + ranges + valueCharts(all);
     const list = all.filter((e) => LOG_KINDS[logKind].includes(e.type));
-    const order = { m: 0, x: 1, d: 2, i: 3, n: 4 };
+    const order = { m: 0, x: 1, d: 2, i: 3, n: 4, l: 5 };
     const sorted = list.toSorted((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1
       : order[a.type] - order[b.type] || (a.param > b.param ? -1 : 1)));
     let month = '';
@@ -178,6 +183,7 @@ const views = {
   }).join('') || `<p class="muted">${t`Noch keine Tiere eingetragen.`}</p>`}
         ${gone.length ? `<details data-key="gone"><summary>${t`Nicht mehr im Becken (${gone.length})`}</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
         <div class="btns"><button class="btn soft" data-act="animal">${t`Tier eintragen`}</button><button class="btn soft" data-act="catalog">${t`Artenkatalog`}</button></div></section>
+      ${lightCard(list)}
       ${growthCard(list)}
       ${photoCard()}
 `;
@@ -243,7 +249,7 @@ const views = {
   },
 };
 
-const LOG_KINDS = { all: ['m', 'x', 'd', 'n', 'i'], m: ['m', 'i'], x: ['x', 'd'], n: ['n'] };
+const LOG_KINDS = { all: ['m', 'x', 'd', 'n', 'i', 'l'], m: ['m', 'i'], x: ['x', 'd'], n: ['n', 'l'] };
 function valueCharts(list) {
   const card = (p) => { const [lo, hi] = R.rangeOf(p, store.settings); return `<section class="card"><div class="row"><h2>${unitName(p)}</h2>
         <span class="muted small"><i class="swatch"></i>${t`Bereich ${val(p, lo)} bis ${val(p, hi)}`}</span></div><div class="chart" data-chart="${p}"></div></section>`; };
@@ -678,10 +684,10 @@ function amountsCard(b) {
 
 const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
 const eventName = (e) => ({ ww: t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
-const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
+const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'l' ? t`${esc(e.data.name)} eingestellt` : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
   : e.type === 'm' ? t`${R.info(e.param).name} gemessen` : e.type === 'x' ? t`${doseName(e.param)}-Einzelgabe`
   : `${t`Pumpendosis`}${e.param === 'both' ? '' : ` ${DOSED[e.param].name}`}`);
-const entryValue = (e) => (e.type === 'i' ? t`${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? t`${fmt(e.value)} l` : '')
+const entryValue = (e) => (e.type === 'i' ? t`${e.value} Werte` : e.type === 'n' ? (e.data.kind === 'ww' ? t`${fmt(e.value)} l` : '') : e.type === 'l' ? ''
   : e.type === 'm' ? `${val(e.param, e.value)} ${R.info(e.param).unit}` : e.type === 'x' ? `${fmt(e.value)} ml` : t`${fmt(e.value)} ml/Tag`);
 
 function field(label, name, value = '', hint = '', mode = 'decimal') {
@@ -1373,10 +1379,147 @@ function openIcp(id) {
     <button type="button" class="btn soft" data-act="icpedit" data-id="${esc(id)}">${t`Werte ändern`}</button>${deleteBtn(id, t`Analyse löschen`)}`);
 }
 
+// --- Beleuchtung ------------------------------------------------------
+const clock = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(Math.round(min % 60)).padStart(2, '0')}`;
+const minutes = (hhmm) => (/^\d\d:\d\d/.test(hhmm) ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : NaN);
+const percent = (v) => `${fmt(v, v < 10 ? 1 : 0)} %`;
+function lightFacts(d) {
+  const lit = L.litSpan(d.channels);
+  const time = !d.channels.length ? '' : !lit ? t`dauerhaft aus` : lit.to - lit.from >= L.DAY ? t`rund um die Uhr` : t`${clock(lit.from)} bis ${clock(lit.to)} Uhr`;
+  return [time, d.level === null ? '' : t`Gesamtstärke ${percent(d.level)}`].filter(Boolean).join(' · ');
+}
+/** Tagesverlauf mit einer Zeile je Kanal: Blautöne lägen in einem gemeinsamen Diagramm ununterscheidbar übereinander. */
+function lightChart(channels, prev = []) {
+  const max = Math.max(100, ...channels.map((c) => L.peak(c.p)));
+  const line = (p) => L.wholeDay(p).map(([x, v]) => `${x} ${(100 - (v / max) * 100).toFixed(1)}`).join('L');
+  return `<div class="light"><ul>${channels.map(({ k, p }) => {
+    const old = prev.find((c) => c.k === k);
+    const changed = old && L.peak(old.p) !== L.peak(p);
+    return `<li style="--c:${L.channelColor(k)}"><span>${esc(L.channelName(k))}</span>
+      <svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0 100L${line(p)}L1440 100Z"/><path class="edge" d="M${line(p)}"/></svg>
+      <span class="num"><b data-channel="${esc(k)}">${percent(L.peak(p))}</b>${changed ? `<small class="muted">${t`zuvor ${percent(L.peak(old.p))}`}</small>` : ''}</span></li>`;
+  }).join('')}</ul>
+    <div class="hours muted" aria-hidden="true">${[0, 6, 12, 18, 24].map((h) => `<span>${h}</span>`).join('')}</div>
+    <input type="range" min="0" max="${L.DAY}" step="15" value="720" aria-label="${t`Uhrzeit`}">
+    <output class="muted small">${t`Höchstwerte. Mit dem Regler liest du eine Uhrzeit ab.`}</output></div>`;
+}
+/** Regler unter dem Verlauf: zeigt die Werte zur gewählten Uhrzeit. */
+function watchLight(channels) {
+  const box = $('.light', sheet);
+  if (!box) return;
+  const slider = $('input[type=range]', box);
+  slider.oninput = () => {
+    const at = Number(slider.value);
+    box.style.setProperty('--at', at / L.DAY);
+    box.dataset.at = '';
+    slider.setAttribute('aria-valuetext', clock(at));
+    channels.forEach((c, i) => { box.querySelectorAll('[data-channel]')[i].textContent = percent(L.valueAt(c.p, at)); });
+    $('output', box).textContent = t`Werte um ${clock(at)} Uhr`;
+  };
+}
+function lightCard(list) {
+  const row = (e) => `<li><button data-act="light" data-id="${esc(e.id)}"><span>${esc(e.data.name)}
+      <span class="muted small">${[t`seit ${dateFull(e.date)}`, lightFacts(e.data)].filter(Boolean).join(' · ')}</span></span></button></li>`;
+  const all = L.lamps(list);
+  return `<section class="card stack"><h2>${t`Beleuchtung`}</h2>
+    ${all.length ? `<ul class="log plain">${all.map((x) => row(x[0])).join('')}</ul>` : `<p class="muted">${t`Hinterlege, wie deine Leuchten eingestellt sind. So findest du frühere Einstellungen wieder.`}</p>`}
+    <div class="btns"><button class="btn soft" data-act="lightnew">${t`Einstellung hinterlegen`}</button></div></section>`;
+}
+function openLight(id) {
+  const e = store.entries.find((x) => x.id === id);
+  if (!e) return;
+  const d = e.data;
+  const all = L.lamps(store.entries).find((x) => x.some((o) => o.id === id));
+  const prev = all[all.findIndex((x) => x.id === id) + 1];
+  const others = all.filter((x) => x.id !== id);
+  openSheet(esc(d.name), `<p class="muted">${[t`Eingestellt am ${dateFull(e.date)}`, lightFacts(d)].filter(Boolean).join(' · ')}</p>
+    ${d.channels.length ? lightChart(d.channels, prev?.data.channels) : `<p class="note">${t`Zu dieser Datei gibt es keinen Verlauf. Du kannst die Werte unter „Ändern“ ergänzen.`}</p>`}
+    ${d.note ? `<p>${esc(d.note)}</p>` : ''}
+    ${d.file ? `<button type="button" class="btn soft" data-act="lightsave" data-id="${esc(id)}">${t`Exportdatei speichern`}</button>
+    <p class="muted small">${t`Die Datei „${esc(d.file.name)}“ ist unverändert hinterlegt. Du kannst sie in der App deiner Leuchte wieder einlesen oder weitergeben.`}</p>` : ''}
+    ${others.length ? `<details><summary>${t`Weitere Einstellungen (${others.length})`}</summary><ul class="log plain">${others.map((o) => `<li><button type="button" data-act="light" data-id="${esc(o.id)}"><span>${dateFull(o.date)}<span class="muted small">${lightFacts(o.data)}</span></span></button></li>`).join('')}</ul></details>` : ''}
+    <button type="button" class="btn soft" data-act="lightedit" data-id="${esc(id)}">${t`Ändern`}</button>${deleteBtn(id, t`Einstellung löschen`)}`);
+  watchLight(d.channels);
+}
+const openLightImport = () => openSheet(t`Einstellung hinterlegen`, `<p>${t`Exportiere die Einstellung in der App oder auf der Website deiner Leuchte und wähle die Datei hier aus.`}</p>
+    <button type="button" class="btn" data-act="lightfile">${t`Exportdatei auswählen`}</button>
+    <button type="button" class="btn soft" data-act="lightmanual">${t`Von Hand eintragen`}</button>
+    <p class="muted small">${t`Den Tagesverlauf liest AquaCalc aus Dateien der Reef Flare Pro (.json) und von AquaIllumination (.aip). Dateien anderer Hersteller, etwa .mob von EcoTech, kannst du hinterlegen und die Werte dazu selbst eintragen.`}</p>`);
+function pickLight() {
+  const i = document.createElement('input');
+  i.type = 'file'; // ohne accept: iOS sperrt sonst Dateien mit unbekannter Endung
+  i.onchange = async () => {
+    const [file] = i.files;
+    if (!file) return;
+    const fail = (msg) => { const el = $('.error', sheet); if (el) el.textContent = msg; };
+    if (!file.size) { fail(t`Die Datei ist leer.`); return; }
+    if (file.size > L.MAX_FILE) { fail(t`Die Datei ist zu groß für eine Leuchteneinstellung.`); return; }
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { fail(t`Die Datei ließ sich nicht lesen.`); return; }
+    if (!sheet.open) return;
+    const read = L.parseLight(new TextDecoder().decode(bytes));
+    openLightForm({ ...read, file: { name: file.name, data: toB64(bytes) } });
+  };
+  i.click();
+}
+/** d = gelesene Datei oder gespeicherte Angaben; e = Eintrag, der geändert wird */
+function openLightForm(d, e) {
+  const all = L.lamps(store.entries);
+  const read = d.channels?.length && !d.hand; // aus der Datei, wird nur angezeigt
+  const first = d.hand ? d.channels[0]?.p : null;
+  // Dieselbe Leuchte noch einmal: bisherigen Namen vorschlagen
+  const name = d.name ?? (d.model ? all.find((x) => x[0].data.name.includes(d.model))?.[0].data.name ?? d.model : all.length === 1 ? all[0][0].data.name : '');
+  const time = (label, key, i, standard) => `<label class="field"><span>${label}</span><input type="time" name="${key}" value="${first ? clock(first[i][0]) : standard}"></label>`;
+  openSheet(e ? t`Einstellung ändern` : t`Einstellung hinterlegen`, `
+    ${e || !d.file ? '' : read ? `<p class="ok">${t`Datei gelesen. Bitte mit der App deiner Leuchte vergleichen.`}</p>`
+    : `<p class="note warn"><b>${t`Dieses Format kann AquaCalc nicht lesen.`}</b> ${t`Die Datei wird trotzdem hinterlegt. Die wichtigsten Werte kannst du hier dazuschreiben.`}</p>`}
+    ${read ? lightChart(d.channels) : ''}
+    ${field(t`Leuchte`, 'name', name, t`mit Platz, wenn du mehrere hast`, 'text').replace('<input', '<input list="lamps"')}
+    <datalist id="lamps">${all.map((x) => `<option value="${esc(x[0].data.name)}"></option>`).join('')}</datalist>
+    <label class="field"><span>${t`Eingestellt am`}</span><input type="date" name="date" value="${e?.date ?? C.today()}" max="${C.today()}"></label>
+    ${field(t`Gesamtstärke`, 'level', input(d.level), t`%, falls eingestellt`)}
+    ${read ? '' : `<fieldset class="values"><legend>${t`Tagesablauf`}</legend><div class="pair">${time(t`Licht an`, 'a', 0, '10:00')}${time(t`Volle Stärke ab`, 'b', 1, '12:00')}${time(t`Volle Stärke bis`, 'c', 2, '19:00')}${time(t`Licht aus`, 'd', 3, '21:00')}</div></fieldset>
+    <fieldset class="values"><legend>${t`Volle Stärke je Kanal in %, nicht vorhandene leer lassen`}</legend><div class="pair">${Object.keys(L.CHANNELS).map((k) => {
+    const p = d.hand && d.channels.find((c) => c.k === k)?.p;
+    return field(L.channelName(k), `ch:${k}`, p ? input(L.peak(p)) : '');
+  }).join('')}</div></fieldset>`}
+    <label class="field"><span>${t`Notiz`}</span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
+    const lamp = f.elements.name.value.trim();
+    const date = readDate(f);
+    if (!lamp) return t`Bitte einen Namen für die Leuchte eingeben.`;
+    if (!date) return BAD_DATE;
+    const rawLevel = f.elements.level.value.trim();
+    const level = rawLevel ? C.parseNumber(rawLevel) : null;
+    if (level !== null && !(level >= 0 && level <= 250)) return t`Die Gesamtstärke muss zwischen 0 und 250 % liegen.`;
+    let channels = d.channels ?? [];
+    if (!read) {
+      const times = ['a', 'b', 'c', 'd'].map((k) => minutes(f.elements[k].value));
+      channels = [];
+      for (const k of Object.keys(L.CHANNELS)) {
+        const raw = f.elements[`ch:${k}`].value.trim();
+        if (!raw) continue;
+        const v = C.parseNumber(raw);
+        if (!(v >= 0 && v <= 250)) return t`${L.channelName(k)}: Bitte einen Wert zwischen 0 und 250 % eingeben.`;
+        channels.push({ k, p: L.ramp(times, v) });
+      }
+      if (channels.length && !times.every((x, i) => x >= (times[i - 1] ?? 0))) return t`Die Uhrzeiten müssen aufeinander folgen und am selben Tag liegen.`;
+      if (!channels.length && !d.file && !f.elements.note.value.trim()) return t`Bitte mindestens einen Kanal oder eine Notiz eintragen.`;
+    }
+    // Je Leuchte und Tag eine Einstellung: ersetzen statt doppelt anlegen
+    const twin = store.entries.find((x) => x.type === 'l' && x.id !== e?.id && x.date === date && x.data.name.toLowerCase() === lamp.toLowerCase());
+    const data = { name: lamp, note: f.elements.note.value, channels, level, hand: !read, file: d.file ?? null };
+    const id = e?.id ?? twin?.id;
+    return change([{ ...(id && { id }), type: 'l', param: 'doc', date, value: channels.length, data }], e && twin ? [twin.id] : [],
+      twin ? t`Einstellung dieses Tages ersetzt` : t`Einstellung gespeichert`) ? '' : FAIL;
+  });
+  if (read) watchLight(d.channels);
+}
+
 function openEdit(id) {
   const e = store.entries.find((x) => x.id === id);
   if (!e) return;
   if (e.type === 'i') { openIcp(id); return; }
+  if (e.type === 'l') { openLight(id); return; }
   if (e.type === 'n') {
     openSheet(t`Ereignis ändern`, `${dateField(e.date)}${eventFields(e)}${saveBtn}${deleteBtn(id, t`Eintrag löschen`)}`, (f) => {
       const date = readDate(f);
@@ -1482,18 +1625,21 @@ async function restoreParts(parts) {
   go('today');
   toast(`${t`Sicherung eingelesen, ${changed} Einträge geändert`}${pics ? t`, ${pics} Fotos übernommen` : ''}.${error}${hint}`);
 }
+function saveFile(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 async function downloadBackup() {
   let pics = [];
   if (photos.count) {
     toast(t`Sicherung wird erstellt …`);
     try { pics = await photos.export(); } catch { toast(t`Die Fotos ließen sich nicht lesen. Es wurde keine Sicherung erstellt.`); return; }
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([tanks.backup(pics)], { type: 'application/json' }));
-  a.download = `aquacalc-${C.today()}.json`;
-  a.click();
+  saveFile(new Blob([tanks.backup(pics)], { type: 'application/json' }), `aquacalc-${C.today()}.json`);
   if (pics.length) toast(pics.length === 1 ? t`Sicherung mit einem Foto erstellt` : t`Sicherung mit ${pics.length} Fotos erstellt`);
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); } catch {
@@ -1538,6 +1684,12 @@ const actions = {
     drawCatalog();
   },
   species: (d) => openSpecies(d.id),
+  light: (d) => openLight(d.id),
+  lightnew: openLightImport,
+  lightfile: pickLight,
+  lightmanual: () => openLightForm({}),
+  lightedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openLightForm(e.data, e); },
+  lightsave: (d) => { const file = store.entries.find((x) => x.id === d.id)?.data.file; if (file) saveFile(new Blob([fromB64(file.data)]), file.name); },
   icp: (d) => openIcp(d.id),
   icpnew: openIcpImport,
   icpfile: pickIcp,

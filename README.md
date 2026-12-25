@@ -10,6 +10,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 - **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
 - **Aufgaben:** mit Mitteilungen, auch wenn die App geschlossen ist.
+- **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, AquaIllumination) oder von Hand.
 - **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
 - **Mehrere Aquarien**, jedes mit eigenen Daten.
 - **Deutsch und Englisch.**
@@ -37,6 +38,7 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | `docs/js/reef.js` | Weitere Wasserwerte, Messgeräte (z. B. Hanna HI736), Umrechnungen, Salz- und Nährstoffrechner, Aufgaben |
 | `docs/js/tools.js` | Formulare und Ergebnisse der Rechner-Seite |
 | `docs/js/icp.js` | ICP-Berichte lesen (PDF, CSV, Text) und bewerten |
+| `docs/js/lights.js` | Leuchteneinstellungen: Exportdateien lesen, Tagesverlauf |
 | `docs/js/species.js` | Artenkatalog mit eigenen Kurztexten und Hinweisen |
 | `docs/js/photos.js` | Fotos in der IndexedDB, Angaben und Markierungen für den Abgleich |
 | `docs/js/viewer.js` | Fotos groß ansehen, zoomen und zwei Aufnahmen vergleichen |

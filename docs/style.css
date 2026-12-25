@@ -297,6 +297,24 @@ h2.group { margin-top: 8px; padding: 0 4px; }
 .matrix [scope=row] button { width: 100%; color: inherit; font-weight: 600; } .matrix [scope=row] .small { display: block; font-weight: 400; }
 .matrix td .off { font-size: .75rem; margin-left: 3px; } .matrix td b.off { font-size: inherit; margin: 0; }
 
+/* Beleuchtung: Tagesverlauf je Kanal */
+.light { --name: 88px; --num: 76px; display: grid; gap: 4px; }
+.light ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.light li { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) var(--num); align-items: center; font-size: .9375rem; }
+.light li > span:first-child { overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+.light svg { width: 100%; height: 34px; display: block; background: var(--sunk); border-radius: 6px; }
+.light .area { fill: color-mix(in srgb, var(--c) 45%, transparent); }
+.light .edge { position: static; fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.light .num { text-align: right; line-height: 1.15; } .light .num small { display: block; font-size: .75rem; white-space: nowrap; }
+:lang(en) > body .light { --num: 96px; } /* „previously 60 %“ */
+.light[data-at] small { display: none; } /* vergleicht Höchstwerte */
+.light .hours, .light input { margin: 0 var(--num) 0 var(--name); }
+.light .hours { display: flex; justify-content: space-between; font-size: .75rem; }
+.light input { min-height: 44px; min-width: 0; accent-color: var(--accent); }
+.light[data-at] ul { position: relative; }
+.light[data-at] ul::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink);
+  left: calc(var(--name) + (100% - var(--name) - var(--num)) * var(--at)); }
+
 /* Datenschutzerklärung */
 a { color: var(--accent); text-underline-offset: 2px; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
