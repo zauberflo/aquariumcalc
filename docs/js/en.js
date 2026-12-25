@@ -374,6 +374,8 @@ export const EN = {
   'ICP-Werte eintragen': 'Enter ICP values',
   'Bericht {0} von {1}': 'Report {0} of {1}',
   'Werte prüfen': 'Check values',
+  'Bitte genau prüfen:': 'Please check carefully:',
+  'Diese Werte sind für ein Riffbecken sehr ungewöhnlich, vielleicht wurden sie falsch gelesen.': 'These values are very unusual for a reef tank and may have been misread.',
   '<b>{0} Werte erkannt.</b> Bitte mit dem Bericht vergleichen, auch die Einheiten. 0 heißt nicht nachweisbar.': '<b>{0} values recognised.</b> Please compare them with the report, including the units. 0 means not detectable.',
   'Probenahme': 'Sampled on',
   'Labor': 'Lab',
