@@ -918,6 +918,8 @@ export const EN = {
   'Gesamtstärke': 'Overall intensity',
   '%, falls eingestellt': '%, if set',
   'Tagesablauf': 'Daily schedule',
+  'z. B. Name des Programms': 'e.g. name of the program',
+  'Reef Flare Pro: Rufe im WLAN die IP-Adresse der Leuchte im Browser auf. Der Export steht in der Liste der Programme.': 'Reef Flare Pro: open the light’s IP address in a browser on your Wi-Fi. You will find the export in the list of programs.',
   'Licht an': 'Lights on',
   'Volle Stärke ab': 'Full from',
   'Volle Stärke bis': 'Full until',

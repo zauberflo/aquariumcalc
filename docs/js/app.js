@@ -1492,6 +1492,7 @@ function openLight(id) {
 const openLightImport = () => openSheet(t`Einstellung hinterlegen`, `<p>${t`Exportiere die Einstellung in der App oder auf der Website deiner Leuchte und wähle die Datei hier aus.`}</p>
     <button type="button" class="btn" data-act="lightfile">${t`Exportdatei auswählen`}</button>
     <button type="button" class="btn soft" data-act="lightmanual">${t`Von Hand eintragen`}</button>
+    <p class="muted small">${t`Reef Flare Pro: Rufe im WLAN die IP-Adresse der Leuchte im Browser auf. Der Export steht in der Liste der Programme.`}</p>
     <p class="muted small">${t`Den Tagesverlauf liest AquaCalc aus Dateien der Reef Flare Pro (.json), aus Mobius von EcoTech und AquaIllumination (.mob) und aus myAI (.aip). Andere Dateien kannst du hinterlegen und die Werte dazu selbst eintragen.`}</p>`);
 function pickLight() {
   const i = document.createElement('input');
@@ -1531,7 +1532,7 @@ function openLightForm(d, e) {
     const p = d.hand && d.channels.find((c) => c.k === k)?.p;
     return field(L.channelName(k), `ch:${k}`, p ? input(L.peak(p)) : '');
   }).join('')}</div></fieldset>`}
-    <label class="field"><span>${t`Notiz`}</span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
+    <label class="field"><span>${t`Notiz`} <em>${t`z. B. Name des Programms`}</em></span><textarea name="note" rows="3" maxlength="500">${esc(d.note ?? '')}</textarea></label>${saveBtn}`, (f) => {
     const lamp = f.elements.name.value.trim();
     const date = readDate(f);
     if (!lamp) return t`Bitte einen Namen für die Leuchte eingeben.`;
