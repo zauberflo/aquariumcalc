@@ -74,6 +74,12 @@ export function rate(key, value, s) {
   return value < lo ? -1 : value > hi * 2 ? 2 : value > hi ? 1 : 0;
 }
 
+/** Mengenelemente schwanken im Riffbecken wenig. Weit daneben liegt eher ein Lesefehler als ein echter Wert. */
+export function implausible(key, value) {
+  const [lo, hi] = ELEMENTS[key].range;
+  return key === 'sal' || (key !== 'f' && GROUPS[1][1].includes(key)) ? value < lo / 2 || value > hi * 2 : value > Math.max(hi, 1) * 50;
+}
+
 // Diese Werte dürfen in den Verlauf der eigenen Messungen. KH und Calcium bewusst nicht: Sie steuern die
 // Dosierempfehlung, und ein Laborwert zwischen zwei Heimtests würde sie verfälschen.
 // Labore geben Silicium (Si) in µg/l an, der Verlauf führt Silikat (SiO2) in mg/l: Molmassen 60,084 / 28,086.
@@ -87,9 +93,10 @@ const LABS = [['Oceamo', /oceamo/i], ['Fauna Marin', /fauna\s?marin/i], ['ATI', 
 
 export const LAB_NAMES = LABS.map(([name]) => name);
 
-const NUM = String.raw`\d+(?:[.,]\d+)?`;
-const UNIT = String.raw`(?:mg|[µμu]g|ng|g)\s?\/\s?(?:[lL]|kg)\b|ppm\b|ppb\b|°?\s?dKH|psu\b|‰`;
-const NONE = String.raw`n\.\s?n\.?|n\.\s?d\.?|\bnn\b|\bnd\b|nicht nachweisbar|not detect\w*|< ?LOD|unter der Nachweis\w*|below detection\w*`;
+// Erst Zahlen mit Tausender- und Dezimalzeichen („10.727,5“, „10,727.5“), dann einfache
+const NUM = String.raw`(?:\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:,\d{3})+\.\d+|\d+(?:[.,]\d+)?)`;
+const UNIT = String.raw`(?:mg|[µμu]g|ng|g)\s?\/\s?(?:[lL](?:iter|itre)?|kg)\b|(?:mmol|meq|mval)\s?\/\s?[lL]\b|ppm\b|ppb\b|°?\s?dKH|psu\b|‰`;
+const NONE = String.raw`n\.\s?n\.?|n\.\s?d\.?|\bnn\b|\bnd\b|nicht nachweisbar|not detect\w*|< ?(?:LOD|LOQ|NWG|BG)\b|\bbdl\b|unter der Nachweis\w*|below detection\w*`;
 const UNMEASURED = 'nicht gemessen|nicht bestimmt|not measured|not analy[sz]ed';
 const SUB = { '₀': 0, '₁': 1, '₂': 2, '₃': 3, '₄': 4 };
 const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -112,10 +119,13 @@ const unitIn = (s) => s.match(new RegExp(UNIT, 'iu'))?.[0].toLowerCase().replace
 /** Hoch- und tiefgestellte Ziffern gehören zur Formel, nicht zum Messwert: „SO 4 2 2700“, „PO43-tot.“ */
 const joinFormulas = (s) => s
   .replace(/\b(SO ?4 ?2|PO ?4 ?3) ?[-–]/g, (m) => `${m.slice(0, 2)}4 `)
-  .replace(/\bSO 4 2(?= \d)/g, 'SO4').replace(/\bPO 4 3(?= \d)/g, 'PO4')
+  .replace(/\b(?:SO 4 2|SO42)(?= )/g, 'SO4').replace(/\b(?:PO 4 3|PO43)(?= )/g, 'PO4')
   .replace(/\b(SO|PO|NO|SiO) ([234])(?= )/g, '$1$2');
 
-const toNumber = (s) => Number(s.replace(',', '.'));
+const toNumber = (s) => {
+  const dec = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  return dec < 0 ? Number(s) : Number(`${s.slice(0, dec).replace(/[.,]/g, '')}.${s.slice(dec + 1)}`);
+};
 
 function readValue(segment, key, refFirst, sectionUnit) {
   const el = ELEMENTS[key];
@@ -132,7 +142,9 @@ function readValue(segment, key, refFirst, sectionUnit) {
   if (/^\s*ml\b/i.test(s.slice(hit.index + hit[0].length))) return null; // Dosiermenge, kein Messwert
   if (hit[1] || hit[2]) return 0; // nicht nachweisbar oder unter der Nachweisgrenze
   let v = toNumber(hit[3]);
-  if (el.unit === 'µg/l') {
+  if (key === 'kh') {
+    if (/^(mmol|meq|mval)/.test(unit ?? '')) v *= 2.8;
+  } else if (el.unit === 'µg/l') {
     if (unit?.startsWith('mg') || unit === 'ppm') v *= 1000;
     else if (unit?.startsWith('ng')) v /= 1000;
   } else if (el.unit === 'mg/l') {
@@ -146,20 +158,32 @@ function readValue(segment, key, refFirst, sectionUnit) {
   return Number(v.toPrecision(6));
 }
 
+const MONTHS = ['jan', 'feb', 'm(?:ar|är|rz)', 'apr', 'ma[iy]', 'jun', 'jul', 'aug', 'sep', 'o[ck]t', 'nov', 'de[cz]'];
+const MONTH = String.raw`(?:${MONTHS.join('|')})\p{L}*\.?`;
+const DATE = new RegExp(String.raw`(?<!\d)(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})([./])(\d{1,2})[./](\d{4})|(\d{1,2})\.? (${MONTH}),? (\d{4}))(?!\d)|(?<!\p{L})(${MONTH}) (\d{1,2}),? (\d{4})(?!\d)`, 'giu');
+const isoOf = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const monthOf = (name) => MONTHS.findIndex((m) => new RegExp(`^${m}`, 'iu').test(name)) + 1;
+
 function findDate(text, today) {
-  const re = /(?<!\d)(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[./](\d{1,2})[./](\d{4}))(?!\d)/g;
-  const found = [...text.matchAll(re)].map((m) => ({
-    at: m.index,
-    iso: m[1] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[6]}-${m[5].padStart(2, '0')}-${m[4].padStart(2, '0')}`,
-  })).filter((d) => isIsoDate(d.iso) && d.iso <= today && d.iso > '2000');
+  const all = [...text.matchAll(DATE)];
+  // Steht bei einem Datum mit Schrägstrich ein Tag über 12 an zweiter Stelle, schreibt der Bericht den Monat zuerst
+  const us = all.some((m) => m[5] === '/' && Number(m[6]) > 12);
+  const found = all.map((m, i) => {
+    const iso = m[1] ? m[0]
+      : m[7] ? (us && m[5] === '/' ? isoOf(m[7], m[4], m[6]) : isoOf(m[7], m[6], m[4]))
+        : m[10] ? isoOf(m[10], monthOf(m[9]), m[8]) : isoOf(m[13], monthOf(m[11]), m[12]);
+    const from = i ? all[i - 1].index + all[i - 1][0].length : 0;
+    return { iso, label: text.slice(Math.max(from, m.index - 45), m.index) };
+  }).filter((d) => isIsoDate(d.iso) && d.iso <= today && d.iso > '2000');
   // Das Datum der Probenahme ist wichtiger als Eingang oder Druck
-  const sampled = found.find((d) => /entnahme|entnommen|probe(n|nahme)?datum|sampl|taken/i.test(text.slice(Math.max(0, d.at - 45), d.at)));
+  const sampled = found.find((d) => /entnahme|entnommen|probe(n|nahme)?datum|sampl|taken/i.test(d.label) && !/eingang|eingegangen|received|arriv/i.test(d.label));
   return (sampled ?? found[0])?.iso ?? null;
 }
 
+const isLabel = (c) => LABELS.some(({ key, word }) => new RegExp(word.source, 'iu').test(c) || (ELEMENTS[key].sym && c.trim() === ELEMENTS[key].sym));
+
 /** Tabelle mit Elementen als Spalten (eine Zeile je Analyse) in Zeilen umwandeln; sonst Zellen trennen. */
 function tableToText(rows) {
-  const isLabel = (c) => LABELS.some(({ key, word }) => new RegExp(word.source, 'iu').test(c) || (ELEMENTS[key].sym && c.trim() === ELEMENTS[key].sym));
   const head = rows.find((r) => r.filter((c) => isLabel(String(c))).length >= 6);
   if (!head) return rows.map((r) => r.join(' | ')).join('\n');
   const last = rows.at(-1);
@@ -170,7 +194,7 @@ function tableToText(rows) {
 export function parseReport(raw, { today, csv = false } = {}) {
   let text = csv ? tableToText(parseCsv(raw)) : raw;
   text = text.replace(/[₀-₄]/g, (c) => SUB[c]).replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, ' ¶ ');
-  text = joinFormulas(text);
+  text = joinFormulas(text).replace(/ ¶ (?:(?:Seite|Page) ?)?\d+ ?(?:\/|von|of) ?\d+(?= ¶|\s*$)/gi, ''); // Seitenzahlen
   const refFirst = /(soll|referenz|reference|setpoint|target|optimal)\S*[\s|¶]+(?:\S+[\s|¶]+){0,2}(messwert|gemessen|ergebnis|measured|result|ihr wert|your value)/i.test(text)
     && !/(messwert|gemessen|ergebnis|measured|result|ihr wert|your value)\S*[\s|¶]+(?:\S+[\s|¶]+){0,3}(soll|referenz|reference|setpoint|target|optimal)/i.test(text);
   const marks = LABELS.flatMap(({ key, word, sym }) => [word, sym].filter(Boolean)
@@ -178,16 +202,61 @@ export function parseReport(raw, { today, csv = false } = {}) {
     .sort((a, b) => a.at - b.at);
   const headings = [...text.matchAll(HEADING)].map((m) => ({ at: m.index, end: m.index + m[0].length, unit: unitIn(m[1]) }))
     .filter((h) => !marks.some((m) => m.at >= h.at && m.at < h.end));
-  const values = {};
+  const hits = [];
   marks.forEach((m, i) => {
-    if (values[m.key] !== undefined) return; // der erste Treffer zählt, danach folgt oft Osmosewasser
     const next = marks.slice(i + 1).find((n) => n.key !== m.key);
     const heading = headings.find((h) => h.at >= m.end);
     const section = headings.findLast((h) => h.end <= m.at);
-    const v = readValue(text.slice(m.end, Math.min(next?.at ?? text.length, heading?.at ?? text.length)), m.key, refFirst, section?.unit);
-    if (v !== null) values[m.key] = v;
+    const value = readValue(text.slice(m.end, Math.min(next?.at ?? text.length, heading?.at ?? text.length)), m.key, refFirst, section?.unit);
+    if (value !== null) hits.push({ key: m.key, at: m.at, value, first: /(?:^|[¶|])\s*$/.test(text.slice(Math.max(0, m.at - 3), m.at)) });
   });
+  // Osmosewasser steht als eigener Abschnitt hinter dem Beckenwasser und gehört nicht zur Analyse
+  const tank = /meerwasser|salzwasser|seawater|saltwater|aquari/i;
+  const titles = [...text.matchAll(/(?<=¶ )[^¶\d]{3,60}(?= ¶)/g)];
+  const osmosis = titles.find((m) => /osmos|\bRO ?\/ ?DI\b|\bRODI\b|\bRO water/i.test(m[0]) && !tank.test(m[0])
+    && new Set(hits.filter((h) => h.at < m.index).map((h) => h.key)).size >= 5)?.index ?? Infinity;
+  const back = titles.find((m) => m.index > osmosis && tank.test(m[0]))?.index ?? Infinity;
+  const own = hits.filter((h) => h.at < osmosis || h.at > back);
+  // Der erste Treffer zählt, und zwar zuerst am Zeilenanfang: Mitten in der Zeile steht oft nur eine Empfehlung
+  const values = {};
+  for (const h of [...own.filter((x) => x.first), ...own.filter((x) => !x.first)]) values[h.key] ??= h.value;
   return { date: findDate(text, today), lab: LABS.find(([, re]) => re.test(raw))?.[0] ?? '', values };
+}
+
+/** Textstücke einer PDF-Seite ({str, transform, width, height}) zu Zeilen ordnen. */
+export function pageLines(items) {
+  const rows = [];
+  for (const it of items) {
+    if (!it.str.trim()) continue;
+    const [x, y] = it.transform.slice(4);
+    const h = it.height || Math.abs(it.transform[3]) || 10;
+    const row = rows.find((r) => Math.abs(r.y - y) < Math.max(3, Math.min(r.h, h) * 0.4)) ?? rows[rows.push({ y, h, items: [] }) - 1];
+    row.items.push({ x, h, end: x + (it.width || 0), s: it.str });
+  }
+  const lines = rows.sort((a, b) => b.y - a.y).map((r) => {
+    const cells = [];
+    for (const i of r.items.sort((a, b) => a.x - b.x)) {
+      const cell = cells.at(-1);
+      const gap = cell ? i.x - cell.end : Infinity;
+      // Manche PDFs zerlegen Wörter und Zahlen in einzelne Zeichen; ohne Lücke gehören sie zusammen
+      if (gap < i.h) { cell.s += (gap > i.h * 0.12 ? ' ' : '') + i.s; cell.end = i.end; } else cells.push({ ...i });
+    }
+    return cells;
+  });
+  // Kacheln nebeneinander: eine Zeile nur mit Elementnamen, die Werte stehen spaltenweise darunter
+  const out = [];
+  const isNames = (cells) => cells.length > 1 && cells.every((c) => !/^\d|\s\d/.test(c.s) && isLabel(c.s));
+  const below = (cells, names) => cells?.length === names.length && cells.every((c, n) => c.x < (names[n + 1]?.x ?? Infinity) && c.end > names[n].x);
+  const valued = new RegExp(`\\d|${NONE}|${UNMEASURED}`, 'i');
+  for (let n = 0; n < lines.length; n++) {
+    const names = lines[n];
+    if (isNames(names) && below(lines[n + 1], names) && lines[n + 1].every((c) => valued.test(c.s))) {
+      const block = [names];
+      while (below(lines[n + 1], names) && !isNames(lines[n + 1])) block.push(lines[++n]);
+      names.forEach((_, col) => out.push(...block.map((cells) => cells[col].s)));
+    } else out.push(names.map((c) => c.s).join(' '));
+  }
+  return out;
 }
 
 /** Text aus einem PDF, Zeile für Zeile. pdf.js wird erst hier geladen. */
@@ -199,15 +268,7 @@ export async function pdfText(data) {
   const lines = [];
   for (let n = 1; n <= Math.min(doc.numPages, 30); n++) {
     const { items } = await (await doc.getPage(n)).getTextContent();
-    const rows = [];
-    for (const it of items) {
-      if (!it.str.trim()) continue;
-      const y = it.transform[5];
-      const row = rows.find((r) => Math.abs(r.y - y) < 3) ?? rows[rows.push({ y, items: [] }) - 1];
-      row.items.push({ x: it.transform[4], s: it.str });
-    }
-    rows.sort((a, b) => b.y - a.y);
-    lines.push(...rows.map((r) => r.items.sort((a, b) => a.x - b.x).map((i) => i.s).join(' ')));
+    lines.push(...pageLines(items));
   }
   return lines.join('\n');
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ELEMENTS, asMeasurements, parseReport, rate } from '../docs/js/icp.js';
+import { ELEMENTS, asMeasurements, implausible, pageLines, parseReport, rate } from '../docs/js/icp.js';
 import { SPECIES, matchSpecies, searchSpecies, speciesById, speciesWarnings } from '../docs/js/species.js';
 import { DEFAULTS, cleanEntry } from '../docs/js/store.js';
 
@@ -69,6 +69,55 @@ TRACE V 6,0 ml 3 Tage 2,0 ml/Tag 3`, opt);
 test('ICP: Formeln neben dem Namen zählen nicht als Wert', () => {
   assert.deepEqual(parseReport('Sulfat SO42- 2600 mg/l\nPhosphat PO₄ 0,05 mg/l\nNitrat NO3 mg/l 4,2\nNitrit NO 2 - 0,01 mg/l', opt).values,
     { so4: 2600, po4: 0.05, no3: 4.2, no2: 0.01 });
+});
+
+// Aufbau wie bei Triton, Werte erfunden
+test('ICP: Messwert, Sollwert und Abweichung mit Einheit in jeder Zelle', () => {
+  const r = parseReport(`Triton\nMacro-Elements\nElement Analysis Setpoint Deviation
+Sodium 10.727,50 mg/l 10000 - 11300 mg/l 27.00\nNa 10,727.50 mg/l\nB 3.819 mg/l 4,5 mg/l -0.68\nBromide 67.00 mg/l 64 mg/l 3.00
+Sn 0 µg/l 0,1 µg/l -0.10\nI 18 µg/l 60 µg/l -42.00\nPO4 0.045 mg/l 0.018 mg/l 0.027\nPage 1 of 2`, opt);
+  assert.equal(r.lab, 'Triton');
+  assert.deepEqual(r.values, { na: 10727.5, b: 3.819, br: 67, sn: 0, i: 18, po4: 0.045 });
+});
+
+test('ICP: Osmosewasser und Empfehlungen im Text verfälschen die Analyse nicht', () => {
+  const r = parseReport(`Unsere Empfehlung: Bei Jod 30 µg/l nachdosieren
+Meerwasser\nCalcium 420 mg/l\nMagnesium 1350 mg/l\nKalium 400 mg/l\nStrontium 8 mg/l\nJod 62 µg/l\nBor 4,5 mg/l
+Osmosewasser\nKupfer 12 µg/l\nSilicium 40 µg/l`, opt);
+  assert.deepEqual(r.values, { ca: 420, mg: 1350, k: 400, sr: 8, i: 62, b: 4.5 });
+});
+
+test('ICP: Alkalinität in mmol/l und unter der Bestimmungsgrenze', () => {
+  assert.deepEqual(parseReport('Alkalinity 2.5 mmol/l\nNickel < LOQ\nZinc <NWG µg/l', opt).values, { kh: 7, zn: 0, ni: 0 });
+});
+
+test('ICP: Datum in mehreren Schreibweisen', () => {
+  const date = (text) => parseReport(text, opt).date;
+  assert.equal(date('Received 06/23/2026\nSample taken 06/05/2026'), '2026-06-05');
+  assert.equal(date('Probenahme: 5. März 2026, Eingang: 9. März 2026'), '2026-03-05');
+  assert.equal(date('Sample received: June 23, 2026\nSampling date: June 15, 2026'), '2026-06-15');
+  assert.equal(date('Sampled 15 Oct 2026'), '2026-10-15');
+  assert.equal(date('05/06/2026'), '2026-06-05');
+});
+
+test('PDF: Textstücke werden zu Zeilen, zerlegte Zahlen bleiben ganz', () => {
+  const item = (str, x, y, width, height = 10) => ({ str, width, height, transform: [height, 0, 0, height, x, y] });
+  assert.deepEqual(pageLines([
+    item('Bor', 10, 80, 15), item('4,5', 100, 80, 14),
+    item('SO', 40, 100, 14), item('4', 54, 98, 4, 6), item('Sulfat', 10, 100, 25), item('27', 100, 100, 11), item('00', 111, 100, 11),
+  ]), ['Sulfat SO4 2700', 'Bor 4,5']);
+  // Kacheln nebeneinander, Wert unter dem Namen
+  const tiles = pageLines([item('Calcium', 10, 100, 30), item('Magnesium', 200, 100, 40), item('420 mg/l', 10, 85, 30), item('1350 mg/l', 200, 85, 35)]);
+  assert.deepEqual(tiles, ['Calcium', '420 mg/l', 'Magnesium', '1350 mg/l']);
+  assert.deepEqual(parseReport(tiles.join('\n'), opt).values, { ca: 420, mg: 1350 });
+});
+
+test('ICP: unplausible Werte fallen auf', () => {
+  assert.ok(implausible('so4', 4));
+  assert.ok(implausible('ca', 42));
+  assert.ok(!implausible('so4', 1900));
+  assert.ok(!implausible('al', 300));
+  assert.ok(!implausible('no3', 60));
 });
 
 test('ICP: Fließtext ergibt keine Werte', () => {

@@ -1312,10 +1312,12 @@ function pickIcp() {
 function openIcpCheck(r, id, queue = [], total = 1) {
   const found = I.KEYS.filter((k) => r.values[k] !== undefined);
   const rest = I.KEYS.filter((k) => r.values[k] === undefined);
+  const odd = id || r.manual ? [] : found.filter((k) => I.implausible(k, r.values[k]));
   const cell = (k) => field(I.ELEMENTS[k].name, k, r.values[k] === undefined ? '' : fmt(r.values[k], 4), I.ELEMENTS[k].unit);
   const next = () => { openIcpCheck(queue[0], undefined, queue.slice(1), total); return ' '; };
   openSheet(id ? t`Analyse ändern` : r.manual ? t`ICP-Werte eintragen` : total > 1 ? t`Bericht ${total - queue.length} von ${total}` : t`Werte prüfen`, `${id || r.manual ? '' : `<p>${total > 1 ? `${esc(r.file)}: ` : ''}${t`<b>${found.length} Werte erkannt.</b> Bitte mit dem Bericht vergleichen, auch die Einheiten. 0 heißt nicht nachweisbar.`}</p>`}
     <div class="pair"><label class="field"><span>${t`Probenahme`}</span><input type="date" name="date" value="${r.date ?? ''}" max="${C.today()}"></label>${field(t`Labor`, 'lab', r.lab, '', 'text')}</div>
+    ${odd.length ? `<p class="note warn"><b>${t`Bitte genau prüfen:`}</b> ${odd.map((k) => I.ELEMENTS[k].name).join(', ')}. ${t`Diese Werte sind für ein Riffbecken sehr ungewöhnlich, vielleicht wurden sie falsch gelesen.`}</p>` : ''}
     <div class="pair">${found.map(cell).join('')}</div>
     <details${r.manual ? ' open' : ''}><summary>${r.manual ? t`Werte` : t`Fehlende Werte ergänzen`}</summary>${I.GROUPS.map(([name, keys]) => {
     const have = keys.filter((k) => rest.includes(k));
