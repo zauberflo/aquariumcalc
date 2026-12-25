@@ -10,6 +10,7 @@ import { createTools } from './tools.js';
 import { LANGS, lang, locale, saveLang, t } from './i18n.js';
 import * as I from './icp.js';
 import * as S from './species.js';
+import { LICENSES, PICTURES } from './species-pictures.js';
 import { createPhotos, shrink } from './photos.js';
 import { createViewer, growthPair, span } from './viewer.js';
 import { takenOn } from './exif.js';
@@ -162,7 +163,7 @@ const views = {
     const list = store.entries;
     const all = R.tasks(list, day);
     const animals = list.filter((e) => e.type === 'a').sort((a, b) => a.data.name.localeCompare(b.data.name, lang));
-    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}">${photos.of(e.id)[0] ? thumb(photos.of(e.id)[0]) : ''}<span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
+    const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}">${animalPic(e)}<span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
       <span class="muted small">${e.data.gone ? t`bis zum ${dateFull(e.data.gone)}` : t`seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
     const gone = animals.filter((e) => e.data.gone);
     return `
@@ -402,6 +403,16 @@ function openIcpTrend(k) {
 
 // --- Fotos ---
 const thumb = (p) => `<img class="thumb" data-photo="${esc(p.id)}" alt="">`;
+const ICONS = {
+  fish: '<path d="M3 12c3-5 9-6 13-2l4-3v10l-4-3c-4 4-10 3-13-2Z"/><path d="M8 11.5h.01"/>',
+  coral: '<path d="M12 21v-9M12 16l-5-4V7M12 14l5-4V5M12 12V3M7 10 4 8M17 8l3-2M8 21h8"/>',
+  other: '<path d="M3 19h18M6 19a7 7 0 1 1 13-3.5 4.5 4.5 0 0 1-9 0 2.5 2.5 0 0 1 5 0"/>',
+};
+/** Bild der Art, ohne Bild ein Zeichen für die Gruppe. */
+const speciesPic = (id, group) => (Object.hasOwn(PICTURES, id ?? '') ? `<img class="thumb" src="species/${id}.webp" alt="" loading="lazy">`
+  : `<svg class="thumb none" viewBox="0 0 24 24" aria-hidden="true">${ICONS[group] ?? ICONS.other}</svg>`);
+/** Eigenes Foto, sonst das Bild der Art. */
+const animalPic = (e) => (photos.of(e.id)[0] ? thumb(photos.of(e.id)[0]) : speciesPic(e.data.art, e.data.group));
 const photoGrid = (items) => `<div class="photos">${items.map((p) => `<button type="button" data-act="photo" data-id="${esc(p.id)}" aria-label="${t`Foto vom ${dateFull(p.date)}`}${p.text ? `: ${esc(p.text)}` : ''}">${thumb(p)}</button>`).join('')}</div>`;
 let photoLimit = 12;
 function photoCard() {
@@ -1158,11 +1169,19 @@ function openTask(id) {
 }
 
 const living = () => store.entries.filter((e) => e.type === 'a' && !e.data.gone);
+/** Bild der Art mit Urheber und Lizenz, wie es die Creative-Commons-Lizenzen verlangen. */
+function speciesFigure(sp) {
+  if (!Object.hasOwn(PICTURES, sp.id)) return '';
+  const [by, license, photo, shows] = PICTURES[sp.id];
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  return `<figure class="species">${speciesPic(sp.id)}<figcaption class="muted small">${shows ? `${t`Das Bild zeigt eine Koralle der Gattung ${shows}.`} ` : ''}${t`Foto: ${esc(by)}`},
+    ${link(`https://www.inaturalist.org/photos/${photo}`, 'iNaturalist')}, ${link(LICENSES[license], license)}, ${t`zugeschnitten und verkleinert`}</figcaption></figure>`;
+}
 const LEVEL = { 1: t`einfach`, 2: t`mittel`, 3: t`anspruchsvoll` };
 function speciesFacts(sp) {
   const rows = [[t`Pflege`, LEVEL[sp.care]], sp.kind && [t`Art`, sp.kind], sp.size && [t`Größe`, t`bis etwa ${sp.size} cm`],
     sp.min && [t`Becken`, t`ab ${sp.min} Liter`], sp.light && [t`Licht`, sp.light], sp.flow && [t`Strömung`, sp.flow]].filter(Boolean);
-  return `<p>${esc(sp.text)}</p><table class="calc">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+  return `${speciesFigure(sp)}<p>${esc(sp.text)}</p><table class="calc">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
 }
 const speciesNotes = (sp, self, count) => S.speciesWarnings(sp, { volume: store.settings.volume, animals: living(), self, count })
   .map((w) => `<div class="note warn">${esc(w)}</div>`).join('');
@@ -1179,7 +1198,7 @@ function drawCatalog() {
   const out = $('#catalog', sheet);
   if (!out) return;
   const list = S.searchSpecies($('#catalog-q', sheet).value, catalogGroup);
-  out.innerHTML = list.map((s) => `<li><button type="button" data-act="species" data-id="${s.id}"><span>${s.name}<span class="muted small"><i>${s.la}</i></span></span></button></li>`).join('')
+  out.innerHTML = list.map((s) => `<li><button type="button" data-act="species" data-id="${s.id}">${speciesPic(s.id, s.group)}<span>${s.name}<span class="muted small"><i>${s.la}</i></span></span></button></li>`).join('')
     || `<li class="muted">${t`Nicht im Katalog. Du kannst das Tier trotzdem frei eintragen.`}</li>`;
 }
 function openSpecies(id) {
@@ -1194,9 +1213,10 @@ function openAnimal(id, art) {
   const pick = !e && S.speciesById(art);
   const d = e?.data ?? (pick ? { name: pick.name, group: pick.group } : {});
   const sp = e ? S.speciesById(d.art) : null;
+  if (!e) newPhotos = [];
   openSheet(e ? esc(d.name) : t`Tier eintragen`, `${sp ? `${speciesNotes(sp, id, e.value)}<details><summary>${t`Pflege`}</summary><p class="muted"><i>${sp.la}</i></p>${speciesFacts(sp)}</details>` : ''}
     ${e ? `${photoGrid(photos.of(id))}<div class="btns"><button type="button" class="btn soft" data-act="addphoto" data-owner="${esc(id)}">${t`Foto hinzufügen`}</button>
-      ${photos.of(id).length > 1 ? `<button type="button" class="btn soft" data-act="compare" data-owner="${esc(id)}">${t`Vergleichen`}</button>` : ''}</div>` : ''}
+      ${photos.of(id).length > 1 ? `<button type="button" class="btn soft" data-act="compare" data-owner="${esc(id)}">${t`Vergleichen`}</button>` : ''}</div>` : `<div class="photos" id="newphotos"></div><div class="btns"><button type="button" class="btn soft" data-act="newphoto">${t`Foto hinzufügen`}</button></div>`}
     ${field(t`Name oder Art`, 'name', d.name ?? '', '', 'text').replace('<input', '<input list="species"')}
     <datalist id="species">${S.SPECIES.map((s) => `<option value="${s.name}">${s.la}</option>`).join('')}</datalist>
     <div class="pair"><label class="field"><span>${t`Gruppe`}</span><select name="group">${options(Object.entries(GROUPS), d.group ?? 'fish')}</select></label>
@@ -1212,8 +1232,12 @@ function openAnimal(id, art) {
     if (!date) return BAD_DATE;
     if (!Number.isInteger(value) || value < 1) return t`Bitte eine ganze Anzahl ab 1 eingeben.`;
     if (gone && (gone < date || gone > C.today())) return t`Das Enddatum muss zwischen dem Einsetzen und heute liegen.`;
-    return change([{ ...(e && { id }), type: 'a', param: 'doc', date, value,
-      data: { name, art: S.matchSpecies(name)?.id ?? (name === d.name ? d.art : ''), group: f.elements.group.value, note: f.elements.note.value, gone } }], [], t`Tier gespeichert`) ? '' : FAIL;
+    const own = id ?? `a:${crypto.randomUUID()}`;
+    const saved = change([{ id: own, type: 'a', param: 'doc', date, value,
+      data: { name, art: S.matchSpecies(name)?.id ?? (name === d.name ? d.art : ''), group: f.elements.group.value, note: f.elements.note.value, gone } }], [], t`Tier gespeichert`);
+    if (!saved) return FAIL;
+    if (!e && newPhotos.length) savePhotos(newPhotos, own);
+    return '';
   });
 }
 
@@ -1222,28 +1246,52 @@ async function photoDate(file) {
   const day = takenOn(await file.slice(0, 131072).arrayBuffer());
   return day && day <= C.today() ? day : C.today();
 }
-// Gewählte Fotos verkleinern und speichern
-function pickPhotos(owner) {
+function chooseFiles(use) {
   const i = document.createElement('input');
-  const tank = tanks.active;
   i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
-  i.onchange = async () => {
-    toast(i.files.length > 1 ? t`Fotos werden gespeichert …` : t`Foto wird gespeichert …`);
-    let n = 0;
-    let failed = '';
-    for (const file of i.files) {
-      try { await photos.add(await shrink(file), { owner, tank, date: await photoDate(file) }); n++; } catch (err) {
-        failed = err?.name === 'QuotaExceededError' ? t`Der Speicher des Geräts ist voll.` : t`„${file.name}“ ließ sich nicht speichern.`;
-      }
-    }
-    if (n) { navigator.storage?.persist?.(); const t = tanks.list.find((x) => x.id === tank); if (t) account.soon(); }
-    toast(failed || (n > 1 ? t`${n} Fotos gespeichert` : t`Foto gespeichert`));
-    render();
-    // Offenes Tier aktualisieren, ohne Eingaben zu verwerfen
-    const grid = owner !== 'tank' && sheet.open && $(`[data-act=addphoto][data-owner="${owner}"]`, sheet) && $('.photos', sheet);
-    if (grid) { grid.outerHTML = photoGrid(photos.of(owner)); loadPhotos(sheet); }
-  };
+  i.onchange = () => { if (i.files.length) use([...i.files]); };
   i.click();
+}
+function pickPhotos(owner) {
+  const tank = tanks.active;
+  chooseFiles((files) => savePhotos(files, owner, tank));
+}
+// Fotos für ein Tier, das noch nicht gespeichert ist. Sie warten im Formular.
+let newPhotos = [];
+function pickNewPhotos() {
+  const box = $('#newphotos', sheet);
+  chooseFiles((files) => {
+    if (!box.isConnected) return; // Formular inzwischen geschlossen
+    for (const file of files) {
+      newPhotos.push(file);
+      const b = document.createElement('button');
+      const img = document.createElement('img');
+      b.type = 'button'; b.className = 'drop'; b.ariaLabel = t`Foto wieder entfernen`;
+      img.className = 'thumb'; img.alt = '';
+      img.src = URL.createObjectURL(file);
+      img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
+      b.append(img);
+      b.onclick = () => { newPhotos = newPhotos.filter((x) => x !== file); b.remove(); };
+      box.append(b);
+    }
+  });
+}
+/** Verkleinert und speichert gewählte Fotos. */
+async function savePhotos(files, owner, tank = tanks.active) {
+  toast(files.length > 1 ? t`Fotos werden gespeichert …` : t`Foto wird gespeichert …`);
+  let n = 0;
+  let failed = '';
+  for (const file of files) {
+    try { await photos.add(await shrink(file), { owner, tank, date: await photoDate(file) }); n++; } catch (err) {
+      failed = err?.name === 'QuotaExceededError' ? t`Der Speicher des Geräts ist voll.` : t`„${file.name}“ ließ sich nicht speichern.`;
+    }
+  }
+  if (n) { navigator.storage?.persist?.(); if (tanks.list.some((x) => x.id === tank)) account.soon(); }
+  toast(failed || (n > 1 ? t`${n} Fotos gespeichert` : t`Foto gespeichert`));
+  render();
+  // Offenes Tier aktualisieren, ohne Eingaben zu verwerfen
+  const grid = owner !== 'tank' && sheet.open && $(`[data-act=addphoto][data-owner="${owner}"]`, sheet) && $('.photos', sheet);
+  if (grid) { grid.outerHTML = photoGrid(photos.of(owner)); loadPhotos(sheet); }
 }
 const viewer = createViewer({
   photos, esc, date: dateFull, onEdit: openPhoto,
@@ -1550,6 +1598,7 @@ const actions = {
   logkind: (d) => { logKind = d.v; render(); },
   icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
   addphoto: (d) => pickPhotos(d.owner),
+  newphoto: pickNewPhotos,
   morephotos: () => { photoLimit += 24; render(); },
   photo: (d) => { const p = photos.items.find((x) => x.id === d.id); if (p) viewer.open(sheet.open ? photos.of(p.owner) : photos.items, d.id); },
   compare: (d) => viewer.compare(photos.of(d.owner)),

@@ -169,6 +169,11 @@ details[open] summary::after { transform: rotate(90deg); }
 .photos button { border: 0; padding: 0; background: none; border-radius: 12px; }
 .thumb { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: var(--sunk); }
 .log.plain button:has(> .thumb) { grid-template-columns: 48px 1fr; }
+.thumb.none { padding: 12px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.species { margin: 0; display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: end; }
+.species a { color: inherit; }
+.photos .drop { position: relative; }
+.photos .drop::after { content: "✕"; position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgb(3 18 28 / .7); color: #fff; font-size: .75rem; }
 .photo { display: block; max-width: 100%; max-height: 60dvh; margin: auto; border-radius: 14px; min-height: 80px; }
 .icp td .small { display: block; } .icp td { vertical-align: top; } .icp td:last-child { white-space: normal; }
 .check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; } .check input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
