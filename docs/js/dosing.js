@@ -18,6 +18,9 @@ export const PRESETS = [
   // faunamarin.de, Anleitung Balling Light: je 10 ml +0,5 dKH, +11 mg/l Ca, +5 mg/l Mg
   { id: 'balling-light', name: 'Fauna Marin Balling Light', system: 'separate', khBrand: 'Balling Light KH', caBrand: 'Balling Light Ca', mgBrand: 'Balling Light Mg', kh: 20, ca: 9.1, mg: 20,
     note: t`Gilt für 100 g Carbonat-Mix, 400 g Calcium-Mix und 400 g Magnesium-Mix je Liter.` },
+  // arka-biotech.de, Anleitung BASICs: 35 ml +1 dKH, 10 ml +10 mg/l Ca, 10 ml +5 mg/l Mg
+  { id: 'arka-basic', name: 'ARKA Basic 1, 2, 3', system: 'separate', khBrand: 'ARKA Basic 3 (KH)', caBrand: 'ARKA Basic 1 (Ca)', mgBrand: 'ARKA Basic 2 (Mg)', kh: 35, ca: 10, mg: 20,
+    note: t`Gilt für 367 g Basic 1, 419 g Basic 2 und 85 g Basic 3, jeweils mit Osmosewasser auf 1 Liter aufgefüllt. Basic 1 und Basic 3 laut Hersteller immer zeitlich versetzt dosieren.` },
   // tropic-marin.com: je 30 ml auf 35 Liter +2,2 dKH und +15 mg/l Ca, Teile A, B und C gleich
   { id: 'tm-balling', name: 'Tropic Marin Original Balling', system: 'duo', khBrand: 'Balling B (KH)', caBrand: 'Balling A (Ca)', kh: 39, ca: 57.1,
     note: t`Teil C bekommt dieselbe Menge wie A und B.` },

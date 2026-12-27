@@ -93,6 +93,13 @@ test('Vorlagen: gültig, und KH und Calcium passen beim Kalkaufbau zusammen', ()
   }
 });
 
+test('ARKA Basic: Herstellerangabe passt zur angesetzten Menge Salz', () => {
+  const p = D.PRESETS.find((x) => x.id === 'arka-basic');
+  near(D.factorFor('kh', 85), p.kh, 0.5);
+  near(D.factorFor('ca', 367), p.ca, 0.1);
+  near(D.factorFor('mg', 419), p.mg, 0.1);
+});
+
 test('Selbst angesetzte Lösung: Bedarf aus Gramm je Liter', () => {
   near(D.factorFor('ca', 400), 9.17, 0.01); // Herstellerangabe Balling Light: 10 ml = 11 mg/l
   near(D.factorFor('mg', 400), 20.9, 0.1); // 10 ml = 5 mg/l
