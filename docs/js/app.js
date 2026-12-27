@@ -1653,7 +1653,7 @@ function gadgetCard(list) {
   return `<section class="card stack"><h2>${t`Geräte`}</h2>
     ${all.map(([id, own]) => `<div><h3>${G.MAKERS[id].name}</h3><ul class="log plain">${own.map(row).join('')}</ul></div>`).join('')
     || `<p class="muted">${t`Lege Temperatursteuerung, Controller oder Leuchten an. Einige liest AquaCalc direkt im WLAN aus, die anderen über Home Assistant.`}</p>`}
-    <div class="btns"><button class="btn soft" data-act="gadgetnew">${t`Gerät anlegen`}</button></div></section>`;
+    <div class="btns"><button class="btn soft" data-act="gadgetnew">${t`Gerät anlegen`}</button><button class="btn soft" data-act="gadgetfind">${t`Geräte im WLAN suchen`}</button></div></section>`;
 }
 const openMakers = () => openSheet(t`Hersteller wählen`, `<ul class="log plain">${Object.entries(G.MAKERS).map(([id, m]) => `<li><button type="button" data-act="gadgetnew" data-maker="${id}"><span>${m.name}<span class="muted small">${m.models.slice(0, 4).join(', ')}</span></span></button></li>`).join('')}</ul>`);
 function openGadgetForm(maker, e) {
@@ -1677,11 +1677,92 @@ function openGadgetForm(maker, e) {
     }
     const id = e?.id ?? `g:${crypto.randomUUID()}`;
     // Schlüssel und Messfühler frisch lesen: Sie können sich inzwischen über das Profil geändert haben
-    const { key, sensors } = gadget(id)?.data ?? {};
-    if (!change([{ id, type: 'g', param: 'doc', date: e?.date ?? C.today(), value: 0, data: { maker, model, name: name || model, host, note, key, sensors, probes: picked } }], [], t`Gerät gespeichert`)) return FAIL;
+    const { key, sensors, host: oldHost, serial } = gadget(id)?.data ?? {};
+    if (!change([{ id, type: 'g', param: 'doc', date: e?.date ?? C.today(), value: 0, data: { maker, model, name: name || model, host, note, key, sensors, probes: picked, ...(host === oldHost && { serial }) } }], [], t`Gerät gespeichert`)) return FAIL;
     openGadget(id);
     return '';
   });
+}
+const KINDS = { thermo: 'Thermo Control', flare: 'Reef Flare', profilux: 'ProfiLux 4', reef: 'Reef Factory' };
+/** Sucht Geräte im WLAN und trägt ihre IP-Adressen bei den vorhandenen ein. Dabei wird nur gefragt, wer dort ist. */
+function openFinder() {
+  if (demo) { toast(t`In der Demo lässt sich nichts verbinden.`); return; }
+  if (isApple) {
+    openSheet(t`Geräte im WLAN suchen`, `<p class="note">${t`Am iPhone und iPad lässt der Browser keine Suche im WLAN zu. Öffne AquaCalc in Chrome am Computer oder an Android. Mit demselben Profil kommen die neuen Adressen danach auch hier an.`}</p>`);
+    return;
+  }
+  const own = store.entries.filter((e) => e.type === 'g');
+  const nets = [...new Set(own.map((e) => Direct.netOf(e.data.host)).filter(Boolean))];
+  openSheet(t`Geräte im WLAN suchen`, `<p>${t`AquaCalc sucht in deinem WLAN nach Geräten von Reef Factory und nach dem ProfiLux 4 und findet ihre IP-Adressen. Verstellt wird dabei nichts.`}</p>
+    ${field(t`Dein Netz`, 'net', nets[0] ?? '', t`die ersten drei Zahlen der IP-Adresse`, 'text')}
+    ${nets.length ? '' : `<div class="chips">${['192.168.178', '192.168.1', '192.168.0', '10.0.0'].map((n) => `<button type="button" data-net="${n}">${n}</button>`).join('')}</div>
+    <p class="muted small">${t`Du findest sie im Router oder am Computer in den WLAN-Einstellungen. Bei einer FRITZ!Box ist es meist 192.168.178.`}</p>`}
+    <button class="btn">${t`Suchen`}</button><p class="muted small" role="status">${t`Geht in Chrome am Computer und an Android. Die Suche dauert bis zu einer Minute.`}</p>`, (f) => {
+    const net = Direct.netOf(f.elements.net.value);
+    if (!net) return t`Bitte die ersten drei Zahlen eintragen, zum Beispiel 192.168.1.`;
+    find(net, f);
+    return ' '; // Blatt bleibt offen
+  });
+  const form = $('form', sheet);
+  form.onclick = (ev) => { const b = ev.target.closest('[data-net]'); if (b) form.elements.net.value = b.dataset.net; };
+}
+async function find(net, form) {
+  const btn = $('button.btn', form);
+  const status = $('[role=status]', form);
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = t`Suche läuft …`;
+  try {
+    const found = await Direct.scan(net, { ghl: store.entries.some((e) => e.type === 'g' && e.data.maker === 'ghl'), step: (done, total, list) => {
+      status.textContent = t`${Math.round((done / total) * 100)} % geprüft, ${list.length} gefunden`;
+      return form.isConnected && sheet.open;
+    } });
+    if (!form.isConnected || !sheet.open) return;
+    if (found.length) { openFound(found); return; }
+    status.textContent = '';
+    $('.error', form).textContent = t`In diesem Netz wurde kein Gerät gefunden. Stimmen die drei Zahlen, und ist das Gerät eingeschaltet und im selben WLAN?`;
+  } catch (err) {
+    if (!err.shown) console.warn(err);
+    $('.error', form).textContent = err.shown ? err.message : t`Die Suche ist fehlgeschlagen.`;
+  }
+  btn.disabled = false;
+  btn.textContent = t`Suchen`;
+}
+function openFound(found) {
+  const own = store.entries.filter((e) => e.type === 'g');
+  const picks = Direct.matchFound(found, own);
+  const label = (f) => `${KINDS[f.kind]}${f.serial ? ` ${f.serial.slice(-4)}` : ''}`;
+  const row = (f, i) => {
+    const fits = own.filter((e) => Direct.kindOf(e.data) === f.kind);
+    const now = own.find((e) => e.id === picks[i]);
+    return `<label class="field"><span>${esc(label(f))} <em>${esc(f.host)}</em></span>
+      <select name="f${i}">${options([['', t`nicht übernehmen`], ...fits.map((e) => [esc(e.id), `${esc(e.data.name)}${e.data.host ? ` (${esc(e.data.host)})` : ''}`]), ['new', t`als neues Gerät anlegen`]], picks[i])}</select>
+      ${now ? `<span class="muted small">${now.data.host === f.host ? t`Adresse stimmt schon.` : now.data.host ? t`Bisher eingetragen: ${esc(now.data.host)}` : t`Noch keine Adresse eingetragen.`}</span>` : ''}</label>`;
+  };
+  const unsure = found.some((f, i) => !picks[i] && own.some((e) => Direct.kindOf(e.data) === f.kind));
+  openSheet(t`Gefundene Geräte`, `<p>${t`Zu welchem Gerät gehört welche Adresse?`}</p>
+    ${unsure ? `<p class="note small">${t`Gleiche Geräte kann AquaCalc beim ersten Mal nicht unterscheiden. Die vier Zeichen hinter dem Namen sind das Ende der Seriennummer. Nach dem Übernehmen erkennt AquaCalc sie daran wieder.`}</p>` : ''}
+    ${found.map(row).join('')}
+    ${own.some((e) => e.data.key) ? `<p class="muted small">${t`Home Assistant hat eine eigene Adresse für das Gerät. Ändere sie dort extra, falls keine Werte mehr kommen.`}</p>` : ''}
+    <button class="btn">${t`Adressen übernehmen`}</button>
+    <p class="muted small">${t`Mit einer festen IP-Adresse im Router ändert sich die Adresse nicht mehr.`}</p>`, (f) => {
+    const ids = found.map((_, i) => f.elements[`f${i}`].value);
+    const used = ids.filter((id) => id && id !== 'new');
+    if (new Set(used).size !== used.length) return t`Jedes Gerät kann nur eine Adresse bekommen.`;
+    const list = found.flatMap(({ host, kind, serial }, i) => {
+      if (!ids[i]) return [];
+      if (ids[i] === 'new') {
+        const model = { thermo: 'Thermo Control', profilux: 'ProfiLux 4' }[kind] ?? '';
+        return [{ id: `g:${crypto.randomUUID()}`, type: 'g', param: 'doc', date: C.today(), value: 0, data: { maker: kind === 'profilux' ? 'ghl' : 'reeffactory', model, name: label(found[i]), host, serial } }];
+      }
+      const e = gadget(ids[i]);
+      return !e || (e.data.host === host && (e.data.serial ?? '') === serial) ? [] : [{ ...e, data: { ...e.data, host, serial } }];
+    });
+    if (!list.length) return used.length ? (toast(t`Alle Adressen stimmen schon`), '') : t`Wähle bei mindestens einem Gerät aus, wozu es gehört.`;
+    return change(list, [], list.length > 1 ? t`${list.length} Adressen übernommen` : t`Adresse übernommen`) ? '' : FAIL;
+  });
+  // Der Hinweis gilt nur für den Vorschlag
+  $('form', sheet).onchange = (ev) => ev.target.parentElement.querySelector('.small')?.remove();
 }
 /** iPhone und iPad: Dort lässt jeder Browser die unverschlüsselte Verbindung zu Geräten im WLAN nicht zu */
 const isApple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -2416,6 +2497,7 @@ const actions = {
   lightsave: (d) => { const file = store.entries.find((x) => x.id === d.id)?.data.file; if (file) saveFile(new Blob([fromB64(file.data)]), file.name); },
   pick: (d) => { const i = $('form', sheet).elements[picks.name]; i.value = d.v; drawPicks(); $('#picks [aria-pressed=true]', sheet)?.focus({ preventScroll: true }); }, // nicht ins Feld, sonst klappt am Handy die Tastatur auf
   gadget: (d) => openGadget(d.id),
+  gadgetfind: openFinder,
   gadgetnew: (d) => (d.maker ? openGadgetForm(d.maker) : openMakers()),
   gadgetedit: (d) => { const e = gadget(d.id); if (e) openGadgetForm(e.data.maker, e); },
   gadgetdelete: (d) => askDeleteGadget(d.id),

@@ -256,7 +256,7 @@ function connect(url, protocol, openMs) {
     };
   });
 }
-const SILENT = t`Das Gerät antwortet nicht. Bist du im selben WLAN, und stimmt die IP-Adresse? Es kann auch sein, dass gerade eine andere App damit verbunden ist.`;
+const SILENT = t`Das Gerät antwortet nicht. Bist du im selben WLAN, und stimmt die IP-Adresse? Es kann auch sein, dass gerade eine andere App damit verbunden ist. Eine geänderte Adresse findest du unter „Becken“ mit „Geräte im WLAN suchen“.`;
 const BLOCKED = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder den Weg über Home Assistant.`;
 const BLOCKED_LIGHT = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder die Exportdatei der Leuchte.`;
 const DENIED = t`Der Zugriff auf Geräte im WLAN ist für AquaCalc gesperrt. Erlaube ihn in Chrome in den Einstellungen dieser Website.`;
@@ -278,6 +278,77 @@ async function ask(way, d) {
     throw e;
   } finally { link?.close(); }
 }
+// --- Geräte suchen ---
+/** Netz aus den ersten drei Zahlen einer Adresse, null außerhalb des Heimnetzes */
+export function netOf(s) {
+  const m = String(s ?? '').trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})(?:\.(?:\d{1,3}|x|\*)?)?(?::\d+)?$/i);
+  return m && isLan(`${m[1]}.1`) ? m[1].split('.').map(Number).join('.') : null;
+}
+/** Art eines angelegten Geräts, passend zu scan(); null = lässt sich nicht suchen */
+export function kindOf(d) {
+  const name = `${d.model} ${d.name}`;
+  if (d.maker === 'ghl') return /profilux\s*4/i.test(name) ? 'profilux' : null;
+  if (d.maker !== 'reeffactory') return null;
+  return /thermo/i.test(name) ? 'thermo' : /flare/i.test(d.model || d.name) ? 'flare' : 'reef';
+}
+/** Fragt nur, wer dort ist, und trennt wieder: {host, kind, serial} oder null */
+async function identify(host, ghl, openMs) {
+  let link;
+  try {
+    link = await connect(ghl ? `ws://${host}/ghl-api/` : `ws://${host}/controler`, ghl ? undefined : 'arduino', openMs);
+    if (ghl) {
+      link.send('GET SENSOR[0] ACTVALUE');
+      return (await link.next(parseGhl, 3000)) && { host, kind: 'profilux', serial: '' };
+    }
+    link.send(enc.encode('0000000000000000\0get\0config\0\0\0'));
+    const { serial } = await link.next((raw) => { const f = parseFrame(raw); return f?.topic === 'refresh/config' && f; }, 3000);
+    return serial.startsWith('RF') ? { host, serial, kind: { RFTC: 'thermo', RFRF: 'flare' }[serial.slice(0, 4)] ?? 'reef' } : null;
+  } catch { return null; } finally { link?.close(); }
+}
+/**
+ * Probiert alle 254 Adressen eines Netzes. step(geprüft, gesamt, gefunden) meldet den Fortschritt und bricht mit false ab.
+ * Chrome bremst viele Verbindungen auf einmal um bis zu fünf Sekunden, deshalb die lange Frist je Adresse.
+ */
+export async function scan(net, { ghl = false, step = () => true } = {}) {
+  const allowed = await permission();
+  if (allowed === null) throw fail(BLOCKED);
+  if (allowed === 'prompt') await identify(`${net}.1`, false, 6e4); // eine Verbindung, bis die Frage beantwortet ist
+  if ((await permission()) !== 'granted') throw fail(DENIED);
+  const jobs = [false, ...(ghl ? [true] : [])].flatMap((g) => Array.from({ length: 254 }, (_, i) => [`${net}.${i + 1}`, g]));
+  const total = jobs.length;
+  const found = [];
+  let done = 0;
+  let on = true;
+  const work = async () => {
+    for (let job = jobs.shift(); job && on; job = jobs.shift()) {
+      const got = await identify(...job, 8000);
+      if (got) found.push(got);
+      done += 1;
+      if (step(done, total, found) === false) on = false;
+    }
+  };
+  await Promise.all(Array.from({ length: 100 }, work));
+  return found.sort((a, b) => a.host.localeCompare(b.host, 'en', { numeric: true }));
+}
+/**
+ * Schlägt je gefundenem Gerät den passenden Eintrag vor: [Kennung | '']. Sicher ist nur die Seriennummer, danach dieselbe
+ * Adresse. Sonst nur, wenn es genau einen Eintrag und ein Gerät dieser Art gibt.
+ */
+export function matchFound(found, entries) {
+  const own = entries.filter((e) => e.type === 'g');
+  const out = found.map(() => '');
+  const free = (e) => !out.includes(e.id);
+  const give = (pick) => found.forEach((f, i) => { if (!out[i]) out[i] = pick(f)?.id ?? ''; });
+  give((f) => f.serial && own.find((e) => free(e) && e.data.serial === f.serial));
+  give((f) => own.find((e) => free(e) && kindOf(e.data) === f.kind && e.data.host === f.host && !e.data.serial));
+  const open = found.filter((_, i) => !out[i]);
+  give((f) => {
+    const fits = own.filter((e) => free(e) && kindOf(e.data) === f.kind && !(f.serial && e.data.serial));
+    return fits.length === 1 && open.filter((x) => x.kind === f.kind).length === 1 && fits[0];
+  });
+  return out;
+}
+
 /** Laufendes Programm einer Leuchte, für parseLight in lights.js */
 export const readLight = async (d) => JSON.stringify(await ask(lightWayOf(d), d));
 /** Programme einer Leuchte, siehe flareState */

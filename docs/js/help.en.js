@@ -140,4 +140,9 @@ export const HELP_EN = {
   'Du kannst auch ein anderes Programm antippen oder „Programm kopieren“ und „Neues Programm“ nehmen.': 'You can also tap another program, or use “Copy program” and “New program”.',
   'Prüfe bei der Rückfrage alt und neu. Erst mit deinem Ja wird die Leuchte geändert.': 'Compare old and new when asked. The light only changes once you say yes.',
   'Ändere Licht in kleinen Schritten, sonst können Korallen Schaden nehmen. Mit „Zurück zum vorherigen Stand“ machst du die letzte Änderung rückgängig.': 'Change light in small steps, or corals may be harmed. “Go back to the previous version” undoes the last change.',
+  'AquaCalc findet mein Gerät nicht mehr': 'AquaCalc can’t find my device anymore',
+  'Meist hat der Router dem Gerät eine neue IP-Adresse gegeben. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie das Gerät.': 'Usually the router has given the device a new IP address. Open AquaCalc in Chrome on a computer or Android, on the same Wi-Fi as the device.',
+  'Tippe unter „Becken“ auf „Geräte im WLAN suchen“ und dann auf „Suchen“.': 'Under “Tank”, tap “Find devices on Wi-Fi”, then “Search”.',
+  'Prüfe, welche Adresse zu welchem Gerät gehört, und tippe auf „Adressen übernehmen“.': 'Check which address belongs to which device and tap “Save addresses”.',
+  'Damit es nicht wieder passiert, gib dem Gerät im Router eine feste IP-Adresse.': 'To keep it from happening again, give the device a fixed IP address in your router.',
 };
