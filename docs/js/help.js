@@ -139,6 +139,14 @@ export const TOPICS = [
         t`Prüfe die Werte und tippe auf „Speichern“.`,
       ],
       go: [t`Einstellung hinterlegen`, { act: 'lightnew' }] },
+    { key: 'adresse', title: t`AquaCalc findet mein Gerät nicht mehr`,
+      steps: [
+        t`Meist hat der Router dem Gerät eine neue IP-Adresse gegeben. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie das Gerät.`,
+        t`Tippe unter „Becken“ auf „Geräte im WLAN suchen“ und dann auf „Suchen“.`,
+        t`Prüfe, welche Adresse zu welchem Gerät gehört, und tippe auf „Adressen übernehmen“.`,
+      ],
+      note: t`Damit es nicht wieder passiert, gib dem Gerät im Router eine feste IP-Adresse.`,
+      go: [t`Geräte im WLAN suchen`, { act: 'gadgetfind' }] },
     { key: 'programme', title: t`Ich will das Programm meiner Reef Flare ändern`,
       steps: [
         t`Leg die Leuchte unter „Becken“ mit ihrer IP-Adresse als Gerät an. Öffne AquaCalc in Chrome am Computer oder an Android, im selben WLAN wie die Leuchte. Am iPhone geht es nicht.`,

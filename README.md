@@ -103,7 +103,7 @@ Profils teilen sich einen Raum, dessen Kennung aus dem Schlüssel des Profils ab
 Am iPhone geht es ab iOS 16.4 und nur vom Home-Bildschirm aus.
 
 Geräte: Thermo Control und Reef Flare (laufendes Programm) von Reef Factory und ProfiLux 4 von GHL fragt `direct.js` im WLAN selbst ab, nur an privaten
-Adressen. Programme der Reef Flare kann AquaCalc auch ändern (`writeProgram`): nur nach einer Rückfrage, nur wenn die Leuchte noch so eingestellt ist wie gezeigt,
+Adressen. `scan` probiert auf Tippen alle Adressen des eigenen Netzes und fragt nur, welches Gerät dort ist. Programme der Reef Flare kann AquaCalc auch ändern (`writeProgram`): nur nach einer Rückfrage, nur wenn die Leuchte noch so eingestellt ist wie gezeigt,
 und mit Kontrolle danach. Die Nachrichten sind von der Webseite der Leuchte mitgelesen, an echten Leuchten ist das Ändern nicht geprüft. Das Auslesen geht in Chrome nach einer Rückfrage („Local Network Access“), in Safari nach allem, was bekannt ist, nicht. Die Abfrage des ProfiLux ist nach der
 Beschreibung gebaut und an keinem echten Gerät geprüft. Für alle anderen Geräte und Browser sendet Home Assistant die Werte an
 `POST /v1/values/<Schlüssel>` in `push-service/`, z. B. `{"temp": 25.3}` (auch `ph`, `sal`, `kh`, `ca`, `mg`). Der Dienst fasst je Stunde

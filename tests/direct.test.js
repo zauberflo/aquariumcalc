@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanDevice, latest } from '../docs/js/devices.js';
-import { isLan, isProgram, isProgramName, lightWayOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, readPrograms, stateOf, wayOf, writeProgram } from '../docs/js/direct.js';
+import { isLan, isProgram, isProgramName, kindOf, lightWayOf, matchFound, netOf, parseFlare, parseFrame, parseGhl, plausible, read, readLight, readPrograms, scan, stateOf, wayOf, writeProgram } from '../docs/js/direct.js';
 import { daySum, flarePoints, parseLight } from '../docs/js/lights.js';
 
 const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p))).buffer;
@@ -204,4 +204,46 @@ test('Reef Flare: Lichtmenge vergleichen und hinterlegte Einstellung als Vorlage
   assert.deepEqual(flarePoints(channels), DAY);
   assert.equal(flarePoints(channels.slice(1)), null);
   assert.ok(Math.abs(daySum(channels, 60) / daySum(channels, 50) - 1.2) < 1e-9);
+});
+
+test('Suche: Netz erkennen und Geräte im Netz finden', async () => {
+  assert.deepEqual(['192.168.1', '192.168.1.', '192.168.1.20', '10.0.0.x', '192.168.1.20:8080', ' 172.16.5 ', '8.8.8', '192.168', 'thermo.local', ''].map(netOf),
+    ['192.168.1', '192.168.1', '192.168.1', '10.0.0', '192.168.1', '172.16.5', null, null, null, null]);
+  const real = [globalThis.WebSocket, Object.getOwnPropertyDescriptor(globalThis, 'navigator')];
+  const devices = { '192.168.1.35': 'RFRF000000000001', '192.168.1.4': 'RFTC000000000002', '192.168.1.9': 'RFLK000000000003', '192.168.1.7': 'XX' };
+  const sent = [];
+  let state = 'granted';
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { permissions: { query: async () => ({ state }) } } });
+  globalThis.WebSocket = class {
+    constructor(url) { this.host = new URL(url).hostname; this.readyState = 1; setTimeout(() => (devices[this.host] ? this.onopen() : this.onerror())); }
+    send(data) { sent.push(new TextDecoder().decode(data).split('\0').slice(1, 3).join('/')); setTimeout(() => this.onmessage({ data: bytes(`${devices[this.host]}\0refresh\0config\0\0x\0`) })); }
+    close() { this.readyState = 3; }
+  };
+  try {
+    let last;
+    const found = await scan('192.168.1', { step: (...x) => { last = x; } });
+    assert.deepEqual(found.map((f) => [f.host, f.kind]), [['192.168.1.4', 'thermo'], ['192.168.1.9', 'reef'], ['192.168.1.35', 'flare']]);
+    assert.deepEqual([last[0], last[1], [...new Set(sent)]], [254, 254, ['get/config']]); // fragt nur, wer dort ist
+    let n = 0;
+    await scan('192.168.1', { step: () => { n += 1; return false; } });
+    assert.ok(n <= 100); // Blatt geschlossen: nichts Neues mehr anfangen
+    state = 'denied';
+    await assert.rejects(scan('192.168.1'), /gesperrt/);
+  } finally { globalThis.WebSocket = real[0]; Object.defineProperty(globalThis, 'navigator', real[1]); }
+});
+
+test('Suche: gefundene Geräte den Einträgen zuordnen', () => {
+  const entry = (id, d) => ({ id, type: 'g', data: device({ maker: 'reeffactory', ...d }) });
+  const A = 'RFRF000000000001', B = 'RFRF000000000002';
+  const flares = [{ host: '192.168.1.35', kind: 'flare', serial: A }, { host: '192.168.1.37', kind: 'flare', serial: B }];
+  const links = (x) => entry('g:l', { model: 'Reef Flare Pro L', name: 'Links', host: '192.168.1.38', ...x });
+  const rechts = (x) => entry('g:r', { model: 'Reef Flare Pro L', name: 'Rechts', host: '192.168.1.40', ...x });
+  assert.deepEqual(matchFound(flares, [links(), rechts()]), ['', '']); // nicht raten
+  assert.deepEqual(matchFound(flares, [links({ serial: B }), rechts({ serial: A })]), ['g:r', 'g:l']);
+  assert.deepEqual(matchFound(flares, [links({ serial: B, host: '192.168.1.35' }), rechts()]), ['g:r', 'g:l']); // Seriennummer vor Adresse
+  assert.deepEqual(matchFound([flares[0]], [links()]), ['g:l']);
+  assert.deepEqual(matchFound([flares[0]], [links({ serial: B })]), ['']); // ein anderes Gerät
+  assert.deepEqual(matchFound([{ host: '192.168.1.34', kind: 'thermo', serial: 'RFTC000000000001' }], [links(), entry('g:t', { model: 'Thermo Control', key: 'a'.repeat(64) })]), ['g:t']);
+  assert.deepEqual([kindOf(device({ maker: 'redsea', model: 'ReefLED' })), kindOf(device({ maker: 'reeffactory', model: 'Level Keeper' })), kindOf(device({ maker: 'ghl', model: 'ProfiLux 4' }))], [null, 'reef', 'profilux']);
+  assert.equal('serial' in device({ maker: 'reeffactory', serial: '<b>' }), false);
 });

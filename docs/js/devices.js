@@ -76,6 +76,7 @@ export const cleanDevice = (d) => {
     maker: Object.hasOwn(MAKERS, d.maker ?? '') ? d.maker : 'other', name: text(d.name, 60), model: text(d.model, 60), host: cleanHost(d.host), note: text(d.note, 500),
     key: isKey(d.key) ? d.key : '', // Kennung beim Dienst, leer = sendet nichts
     sensors: Object.fromEntries(FEED.filter((p) => isSensor(d.sensors?.[p])).map((p) => [p, d.sensors[p]])),
+    ...(/^[A-Z0-9]{8,24}$/i.test(d.serial ?? '') && { serial: d.serial }), // aus der Suche im WLAN, erkennt das Gerät nach einem Adresswechsel wieder
     ...(probes.length && { probes: Object.fromEntries(probes) }),
   };
 };
