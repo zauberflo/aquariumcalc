@@ -550,6 +550,7 @@ export const EN = {
   'Kalkreaktor': 'Calcium reactor',
   'Kalkwasser': 'Kalkwasser',
   'Gilt für 100 g Carbonat-Mix, 400 g Calcium-Mix und 400 g Magnesium-Mix je Liter.': 'For 100 g carbonate mix, 400 g calcium mix and 400 g magnesium mix per litre.',
+  'Gilt für 367 g Basic 1, 419 g Basic 2 und 85 g Basic 3, jeweils mit Osmosewasser auf 1 Liter aufgefüllt. Basic 1 und Basic 3 laut Hersteller immer zeitlich versetzt dosieren.': 'For 367 g Basic 1, 419 g Basic 2 and 85 g Basic 3, each topped up with RO water to 1 litre. The manufacturer says to always dose Basic 1 and Basic 3 at different times.',
   'Teil C bekommt dieselbe Menge wie A und B.': 'Dose part C in the same amount as A and B.',
   'Laut Hersteller höchstens 25 ml je 100 Liter und Tag. KH steigt verzögert, weil Bakterien die Lösung erst umsetzen.': 'The manufacturer’s limit is 25 ml per 100 litres per day. KH rises with a delay because bacteria have to process the solution first.',
   'Component 3+ bekommt dieselbe Menge wie 1+ und 2+.': 'Dose Component 3+ in the same amount as 1+ and 2+.',
