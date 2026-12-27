@@ -1000,7 +1000,7 @@ export const EN = {
   'Neue Einstellung hinterlegen': 'Save a new setting',
   '24 Stunden: {0} bis {1}': '24 hours: {0} to {1}',
   '{0} als Messung von heute eintragen': 'Log {0} as today’s reading',
-  'Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.': 'The daily average of temperature, pH and salinity appears in the history from the next day. Your own readings take priority.',
+  'Temperatur, pH und Salinität stehen als Tagesmittel bei deinen Messwerten. Das Mittel von heute ändert sich laufend. Eigene Messungen haben Vorrang.': 'Temperature, pH and salinity appear among your readings as daily averages. Today’s average keeps updating. Your own readings take priority.',
   'Seite des Geräts öffnen': 'Open the device’s page',
   'Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.': 'Only works on your own Wi-Fi and with devices that have their own web page.',
   'Verbindung ansehen oder ändern': 'View or change connection',

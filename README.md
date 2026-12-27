@@ -107,7 +107,7 @@ Adressen. Programme der Reef Flare kann AquaCalc auch ändern (`writeProgram`): 
 und mit Kontrolle danach. Die Nachrichten sind von der Webseite der Leuchte mitgelesen, an echten Leuchten ist das Ändern nicht geprüft. Das Auslesen geht in Chrome nach einer Rückfrage („Local Network Access“), in Safari nach allem, was bekannt ist, nicht. Die Abfrage des ProfiLux ist nach der
 Beschreibung gebaut und an keinem echten Gerät geprüft. Für alle anderen Geräte und Browser sendet Home Assistant die Werte an
 `POST /v1/values/<Schlüssel>` in `push-service/`, z. B. `{"temp": 25.3}` (auch `ph`, `sal`, `kh`, `ca`, `mg`). Der Dienst fasst je Stunde
-zusammen und behält 40 Tage. Temperatur, pH und Salinität kommen als Tagesmittel in den Verlauf und überschreiben nie Eigenes.
+zusammen und behält 40 Tage. Temperatur, pH und Salinität kommen als Tagesmittel zu den Messwerten, für heute laufend aktualisiert, und überschreiben nie Eigenes.
 KH, Calcium und Magnesium steuern die Dosierung und werden nur auf Tippen eingetragen. Neue Hersteller kommen in `MAKERS` in `devices.js`.
 
 Tiere, Aufgaben und Notizen tragen ihren Text in `data`.
