@@ -123,18 +123,21 @@ export function latest(hours, now) {
   }
   return out;
 }
-/** Tagesmittel abgeschlossener Tage als Messungen. updatedAt 1: Was von Hand eingetragen oder gelöscht wurde, gilt weiter. */
+/**
+ * Tagesmittel als Messungen, für heute aus den bisherigen Stunden. updatedAt ist die Sekunde des letzten Werts: So ersetzt
+ * der neuere Stand den älteren, auch auf anderen Geräten. Eigene Einträge und Gelöschtes tragen Millisekunden und gelten weiter.
+ */
 export function dailyEntries(hours, today, tz) {
   const dayOf = dayFormat(tz);
   const days = new Map();
   for (const h of hours) {
     if (!AUTO.includes(h.param)) continue;
     const date = dayOf(h.hour);
-    if (!isIsoDate(date) || date >= today) continue;
+    if (!isIsoDate(date) || date > today) continue;
     const id = `m:${h.param}:${date}`;
-    const d = days.get(id) ?? { param: h.param, date, n: 0, sum: 0 };
-    d.n += 1; d.sum += h.sum / h.n; // jede Stunde zählt gleich viel, auch wenn das Gerät unregelmäßig sendet
+    const d = days.get(id) ?? { param: h.param, date, n: 0, sum: 0, at: 0 };
+    d.n += 1; d.at = Math.max(d.at, h.at); d.sum += h.sum / h.n; // jede Stunde zählt gleich viel, auch wenn das Gerät unregelmäßig sendet
     days.set(id, d);
   }
-  return [...days].map(([id, d]) => ({ id, type: 'm', param: d.param, date: d.date, value: Number((d.sum / d.n).toFixed(EXTRA[d.param].digits)), auto: true, updatedAt: 1 }));
+  return [...days].map(([id, d]) => ({ id, type: 'm', param: d.param, date: d.date, value: Number((d.sum / d.n).toFixed(EXTRA[d.param].digits)), auto: true, updatedAt: Math.max(1, Math.floor(d.at / 1000)) }));
 }

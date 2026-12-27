@@ -1721,7 +1721,7 @@ function openGadget(id) {
     ${rows ? `<table class="calc">${rows}</table>` : d.key ? `<p class="note">${gadgetState(e)}</p>` : ''}
     ${book.map((p) => `<button type="button" class="btn soft" data-act="gadgetbook" data-param="${p}" data-value="${now[p].value}">${t`${withUnit(p, now[p].value)} als Messung von heute eintragen`}</button>`).join('')}
     ${way ? gadgetDirect(id, d, way) : ''}
-    ${!way && have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Das Tagesmittel von Temperatur, pH und Salinität steht ab dem nächsten Tag im Verlauf. Eigene Messungen haben Vorrang.`}</p>` : ''}
+    ${!way && have.some((p) => G.AUTO.includes(p)) ? `<p class="muted small">${t`Temperatur, pH und Salinität stehen als Tagesmittel bei deinen Messwerten. Das Mittel von heute ändert sich laufend. Eigene Messungen haben Vorrang.`}</p>` : ''}
     ${G.isLight(d) ? gadgetLight(id, d) : ''}
     ${d.host ? `${outLink(`http://${d.host}`, t`Seite des Geräts öffnen`)}<p class="muted small">${t`Geht nur in deinem WLAN und nur bei Geräten mit eigener Webseite.`}</p>` : ''}
     ${!G.givesOf(d) && !d.key ? `<p class="muted small">${t`Dieses Gerät misst keine Wasserwerte. Eine Verbindung zu Home Assistant brauchst du dafür nicht.`}</p>`
@@ -2187,10 +2187,15 @@ async function pullFeeds() {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     for (const { store: s } of tanks.list) {
+      const taken = new Set(); // Liefern zwei Geräte denselben Wert, gilt das erste, sonst spränge er hin und her
       for (const { id, data } of s.entries.filter((e) => e.type === 'g' && e.data.key).sort((a, b) => (a.id < b.id ? -1 : 1))) {
         const got = await Feed.pull(data.key, account.current);
         if (!s.entries.some((e) => e.id === id && e.data.key === data.key)) continue; // inzwischen gelöscht
-        try { s.merge({ entries: G.dailyEntries(got.hours, C.today(), tz) }); } catch (e) { console.warn(e); }
+        const days = G.dailyEntries(got.hours, C.today(), tz).filter((e) => !taken.has(e.id));
+        days.forEach((e) => taken.add(e.id));
+        const known = new Map(s.entries.map((e) => [e.id, e.value]));
+        // Gleiche Werte weglassen, sonst gliche das Profil alle paar Minuten ohne Anlass ab
+        try { s.merge({ entries: days.filter((e) => known.get(e.id) !== e.value) }); } catch (e) { console.warn(e); }
       }
     }
   } finally { pulling = false; }

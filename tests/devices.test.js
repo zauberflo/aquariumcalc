@@ -53,16 +53,21 @@ test('Dienst: Löschen und Aufräumen', async () => {
 
 const hourly = (param, start, values) => values.map((v, i) => ({ param, hour: start / HOUR + i, n: 2, sum: v * 2, lo: v - 0.1, hi: v + 0.1, last: v, at: start + i * HOUR }));
 
-test('Tagesmittel nach Ortszeit, nur abgeschlossene Tage, Eigenes hat Vorrang', () => {
+test('Tagesmittel nach Ortszeit, heute laufend, Eigenes hat Vorrang', () => {
   // 22 Uhr UTC ist 23 Uhr in Wien, 23 Uhr UTC schon der nächste Tag
   const hours = [...hourly('temp', Date.UTC(2026, 11, 20, 22), [25, 26, 27]), ...hourly('kh', Date.UTC(2026, 11, 20, 12), [7.5])];
   const got = dailyEntries(hours, '2026-12-21', 'Europe/Vienna');
-  assert.deepEqual(got.map((e) => [e.id, e.value, e.auto]), [['m:temp:2026-12-20', 25, true]]);
+  assert.deepEqual(got.map((e) => [e.id, e.value, e.auto]), [['m:temp:2026-12-20', 25, true], ['m:temp:2026-12-21', 26.5, true]]);
+  assert.equal(dailyEntries(hours, '2026-12-20', 'Europe/Vienna').length, 1); // nichts aus der Zukunft
   assert.equal(dailyEntries(hours, '2026-12-22', 'Europe/Vienna')[1].value, 26.5);
-  const own = { id: 'm:temp:2026-12-20', type: 'm', param: 'temp', date: '2026-12-20', value: 24.8, updatedAt: 5 };
+  const own = { id: 'm:temp:2026-12-20', type: 'm', param: 'temp', date: '2026-12-20', value: 24.8, updatedAt: Date.UTC(2026, 11, 20, 8) };
   assert.equal(mergeEntries([own], got)[0].value, 24.8);
   assert.equal(mergeEntries([{ ...own, deleted: true }], got)[0].deleted, true); // Gelöschtes kommt nicht zurück
   assert.equal(mergeEntries([], got)[0].auto, true);
+  // Der neuere Stand von heute gewinnt, egal in welcher Reihenfolge die Geräte abgleichen
+  const early = dailyEntries(hours.slice(0, 2), '2026-12-21', 'Europe/Vienna')[1];
+  assert.equal(early.value, 26);
+  for (const [a, b] of [[early, got[1]], [got[1], early]]) assert.equal(mergeEntries([a], [b])[0].value, 26.5);
 });
 
 test('Letzter Stand und Spanne der letzten 24 Stunden', () => {
