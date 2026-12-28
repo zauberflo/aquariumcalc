@@ -136,3 +136,10 @@ test('Salinität: Daten ohne Angabe richten sich nach dem System', () => {
   assert.equal(new Set(D.PRESETS.map((p) => p.id)).size, D.PRESETS.length);
   assert.ok(D.PRESETS.every((p) => p.own || p.system === 'none' || p.salt in D.SALT_NAMES));
 });
+
+test('aqua biotica: Bedarf passt zur angesetzten Menge Salz', () => {
+  const p = D.PRESETS.find((x) => x.id === 'aqua-biotica');
+  near(D.factorFor('kh', 80), p.kh, 0.1);
+  near(D.factorFor('ca', 400), p.ca, 0.1);
+  near(D.factorFor('mg', 400), p.mg, 1);
+});
