@@ -83,6 +83,15 @@ export const TOPICS = [
       ],
       note: t`Danach braucht AquaCalc zwei neue Messungen, bis es wieder eine Dosis empfiehlt.`,
       go: [t`Dosiersystem wählen`, { act: 'system' }] },
+    { key: 'salinitaet', title: t`Warum steigt die Salinität beim Dosieren?`,
+      steps: [
+        t`Die meisten Lösungen für KH und Calcium lassen Salz im Becken zurück. Es sammelt sich langsam an.`,
+        t`Öffne „Heute“ und geh ganz nach unten zu „Salinität durch Dosierung“.`,
+        t`Dort steht, wie viel Beckenwasser du pro Woche gegen Osmosewasser tauschen sollst.`,
+        t`Miss die Salinität danach nach und trag sie über das Plus {plus} ein.`,
+      ],
+      note: t`Die Karte erscheint, sobald eine Pumpendosis eingetragen ist. Bei Komplettlösungen wie All-For-Reef fehlt sie, weil dort kaum Salz übrig bleibt.`,
+      go: [t`Zur Seite „Heute“`, show('today')] },
     { key: 'falsch', title: t`Ich habe mich vertippt`,
       steps: [
         t`Keine Sorge, das lässt sich ändern.`,

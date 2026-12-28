@@ -138,7 +138,8 @@ const views = {
       ${values}
       ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramCard(p, list, s, day)).join('')}
       ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
-      ${s.system === 'duo' ? balanceCard(C.balance(list, day, s.since)) : s.system === 'separate' ? amountsCard(C.amounts(list, solutions(s), day, s.since)) : ''}`;
+      ${s.system === 'duo' ? balanceCard(C.balance(list, day, s.since)) : s.system === 'separate' ? amountsCard(C.amounts(list, solutions(s), day, s.since)) : ''}
+      ${saltCard(list, s, day)}`;
   },
 
   history() {
@@ -707,6 +708,23 @@ function amountsCard(b) {
       <div class="bar" style="width:${(x.total / max) * 100}%"></div></div>`).join('')}</section>`;
 }
 
+/** Dosieren hebt die Salinität: wie stark, und wie viel Beckenwasser dafür gegen Osmosewasser zu tauschen ist. */
+function saltCard(list, s, day) {
+  const last = C.measurements(list, 'sal').at(-1);
+  const rise = C.saltRise(list, s, day, last?.value || undefined);
+  if (!rise || rise.liters < 0.05) return '';
+  const state = last ? R.rating('sal', last.value, s) : 0;
+  const liters = fmt(rise.liters, rise.liters < 10 ? 1 : 0);
+  const now = last ? t`Zuletzt gemessen: ${val('sal', last.value)} PSU, ${ago(last.date)}.` : t`Noch nicht gemessen, gerechnet mit 35 PSU.`;
+  return `<section class="card stack" id="saltcard"><h2>${t`Salinität durch Dosierung`}</h2>
+    <p class="row"><span>${t`Anstieg`}</span><b>${t`etwa ${signed(rise.perMonth, 2)} PSU im Monat`}</b></p>
+    ${state < 0 ? `<div class="note">${t`<b>Vorerst nichts tauschen.</b> Die Salinität liegt unter deinem Bereich und steigt durch die Dosierung langsam an.`}</div>`
+    : `<div class="note">${t`<b>Tausche einmal pro Woche ${liters} Liter Beckenwasser gegen Osmosewasser,</b> dann bleibt die Salinität gleich.`}</div>
+      ${state > 0 ? `<div class="note warn">${t`Die Salinität liegt schon über deinem Bereich. Senke sie zuerst mit dem Rechner „Salz“.`}</div>` : ''}
+      <p class="small muted">${t`Beim Wasserwechsel geht es auch: Ersetze für jede Woche seit dem letzten Wechsel ${liters} Liter des neuen Salzwassers durch Osmosewasser.`}</p>`}
+    <p class="small muted">${now} ${t`Abschäumer und Wasserproben entziehen auch Salz. Miss deshalb regelmäßig nach.`}</p></section>`;
+}
+
 const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
 const eventName = (e) => ({ ww: t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
 const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'l' ? t`${esc(L.lampNames(e.data).join(', '))} eingestellt` : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
@@ -1079,20 +1097,22 @@ function openSystem(id) {
   // Bei „Andere Lösungen“ und ohne Pumpe bleiben die jetzigen Angaben als Ausgangspunkt stehen
   const keep = !preset || preset.own || preset.system === 'none';
   const s = { ...old, ...(preset && { system: preset.system }), ...(preset?.base && !old.base && { base: preset.base }),
-    ...(!keep && { khBrand: preset.khBrand, caBrand: preset.caBrand ?? old.caBrand, khFactor: preset.kh, caFactor: preset.ca, ...(preset.mg && { mgBrand: preset.mgBrand, mgFactor: preset.mg }) }) };
+    ...(preset?.own && (preset.system === 'single') !== (old.system === 'single') && { salt: preset.system === 'single' ? 'none' : 'nacl' }),
+    ...(!keep && { khBrand: preset.khBrand, caBrand: preset.caBrand ?? old.caBrand, khFactor: preset.kh, caFactor: preset.ca, salt: preset.salt, ...(preset.mg && { mgBrand: preset.mgBrand, mgFactor: preset.mg }) }) };
   const own = !preset || preset.own;
   openSheet(preset && !keep ? preset.name : t`Dosiersystem`, `
     <label class="field"><span>${t`Dosierung`}</span><select name="system">${options(Object.entries(D.SYSTEM_NAMES).filter(([k]) => (k === 'single') === (s.system === 'single') || k === 'none'), s.system)}</select></label>
     <label class="field"><span>${t`Läuft zusätzlich`}</span><select name="base">${options(Object.entries(D.BASE_NAMES), s.base)}</select></label>
     ${preset?.note ? `<p class="note small">${preset.note}</p>` : ''}
     ${solutionFields(s)}
+    <label class="field"><span>${t`Salinität beim Dosieren`}</span><select name="salt">${options(Object.entries(D.SALT_NAMES), s.salt)}</select></label>
     ${keep ? '' : `<p class="muted small">${t`Bedarf nach Angabe des Herstellers. Vergleiche ihn mit deiner Packung, Rezepturen ändern sich.`}</p>`}
     ${own && s.system !== 'single' ? `<details><summary>${t`Selbst angesetzt? Bedarf berechnen`}</summary><div class="stack">
       <p class="muted small">${t`Gramm reines Salz je Liter fertiger Lösung. Der Bedarf oben füllt sich von selbst aus.`}</p>
       ${['kh', 'ca', 'mg'].map((p) => field(R.SALTS[p][0].name, `g:${p}`, '', t`g je Liter`)).join('')}</div></details>` : ''}
     ${saveBtn}`, (f) => {
     const v = (k) => f.elements[k]?.value.trim();
-    const next = { system: v('system'), base: v('base'), khBrand: v('khBrand'), caBrand: v('caBrand') || old.caBrand, mgBrand: v('mgBrand'),
+    const next = { system: v('system'), base: v('base'), salt: v('salt'), khBrand: v('khBrand'), caBrand: v('caBrand') || old.caBrand, mgBrand: v('mgBrand'),
       khFactor: C.parseNumber(v('khFactor')), caFactor: C.parseNumber(v('caFactor')), mgFactor: v('mgFactor') ? C.parseNumber(v('mgFactor')) : 0 };
     if (!next.khBrand) return t`Bitte einen Namen eingeben.`;
     if (!(next.khFactor > 0 && next.caFactor > 0 && next.mgFactor >= 0)) return t`Bitte den Bedarf je Lösung eintragen. Er steht auf der Packung oder in der Anleitung.`;
