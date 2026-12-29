@@ -489,6 +489,7 @@ export const EN = {
   'Wunsch-Magnesium': 'Target magnesium',
   'und zusätzlich {0}': 'plus {0}',
   'Setup öffnen': 'Open Setup',
+  'Setup schließen': 'Close Setup',
   'Dosiersystem wählen': 'Choose dosing system',
   'Bedarf': 'Amount needed',
   'Eingestellt sind {0} Liter und das Dosiersystem „{1}“. Nutzt du ein anderes, wähle es zuerst aus, sonst stimmt die Dosis nicht.': 'Currently set: {0} litres and the dosing system “{1}”. If you use a different one, choose it first, otherwise the dose will be wrong.',

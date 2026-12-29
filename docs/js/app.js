@@ -65,6 +65,7 @@ photosReady.catch(() => {});
 const NAMELESS = t`Mein Aquarium`;
 const tankName = (s = store) => s.settings.name || NAMELESS;
 let view = 'today';
+let before = 'today'; // Seite vor dem Setup, dorthin führt das ✕
 let range = 90;
 let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
@@ -868,6 +869,7 @@ function render() {
   $('#tankswitch').setAttribute('aria-label', t`Aquarium wechseln, ausgewählt: ${tankName()}`);
   $('#title').textContent = { today: t`Heute`, history: t`Verlauf`, calc: t`Rechner`, tank: t`Becken`, more: t`Setup` }[view];
   $('#setup').toggleAttribute('data-on', view === 'more');
+  $('#setup').setAttribute('aria-label', view === 'more' ? t`Setup schließen` : t`Setup`);
   loadPhotos(main);
   if (view === 'history') drawCharts();
   if (view === 'calc') calcOutput();
@@ -894,6 +896,7 @@ function drawCharts() {
 }
 function go(v) {
   document.activeElement?.blur?.();
+  if (v === 'more' && view !== 'more') before = view;
   view = v; render(); scrollTo(0, 0);
 }
 
@@ -2653,7 +2656,7 @@ Push.setup({ tasks: openTasks, secret: () => account.secret, ready: () => accoun
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act],[data-view]');
   if (!b) { if (ev.target === sheet) sheet.close(); return; }
-  if (b.dataset.view) go(b.dataset.view); else actions[b.dataset.act](b.dataset, b);
+  if (b.dataset.view) go(b.id === 'setup' && view === 'more' ? before : b.dataset.view); else actions[b.dataset.act](b.dataset, b);
 });
 document.addEventListener('input', (ev) => {
   if (ev.target.closest('#calc')) calcOutput();
