@@ -23,6 +23,9 @@ export const SALT_NAMES = { nacl: t`Steigt durch Kochsalz`, full: t`Steigt, übr
 
 // Nach Herstellern sortiert
 export const PRESETS = [
+  // shop-meeresaquaristik.de, Produktangaben: KH 80 g/l, 37,5 ml +1 dKH; Ca 3,67 g +10 mg/l je 100 Liter; Mg 2 kg auf 5 l, 10 ml +5 mg/l
+  { id: 'aqua-biotica', name: 'aqua biotica KH, CA, MG Spezialsalz', system: 'separate', salt: 'nacl', khBrand: 'aqua biotica KH', caBrand: 'aqua biotica CA', mgBrand: 'aqua biotica MG', kh: 37.5, ca: 9.2, mg: 20,
+    note: t`Gilt für 80 g KH-Salz, 400 g CA-Salz und 400 g MG-Salz, jeweils mit Osmosewasser auf 1 Liter aufgefüllt. Für das CA-Salz nennt der Hersteller keine Menge je Liter, die 400 g sind ein üblicher Ansatz.` },
   // aquaforest.eu: je 25 ml +0,65 dKH und +4,5 mg/l Ca, alle drei gleich
   { id: 'af-component', name: 'Aquaforest Component 1+2+3+', system: 'duo', salt: 'full', khBrand: 'Component 2+ (KH)', caBrand: 'Component 1+ (Ca)', kh: 38.5, ca: 55.6,
     note: t`Component 3+ bekommt dieselbe Menge wie 1+ und 2+.` },
@@ -65,6 +68,11 @@ export const PRESETS = [
   // redseafish.com, Handbuch Complete Reef Care: 1 ml = 1,4 mg/l Ca bzw. 0,1 dKH, Verhältnis der Teile 1 : 2 : 0,5 : 0,5
   { id: 'red-sea-4', name: 'Red Sea Complete Reef Care 4-Part', system: 'separate', salt: 'nacl', khBrand: 'Part 2 (KH)', caBrand: 'Part 1 (Ca + Mg)', kh: 10, ca: 7.1,
     note: t`Von Teil 2 brauchst du etwa doppelt so viel wie von Teil 1. Teil 3 und Teil 4 bekommen je die Hälfte von Teil 1.` },
+  // Reef Factory, Produktangaben: je 10 ml +0,7 dKH, +20 mg/l Ca, +10 mg/l Mg
+  { id: 'rf-minerals', name: 'Reef Factory Minerals', system: 'separate', salt: 'nacl', khBrand: 'Minerals KH Up', caBrand: 'Minerals Calcium', mgBrand: 'Minerals Magnesium', kh: 14.3, ca: 5, mg: 10 },
+  // Reef Factory, Produktangaben: je 10 ml +0,57 dKH, +4 mg/l Ca, +0,34 mg/l Mg
+  { id: 'rf-smart', name: 'Reef Factory Smart Components', system: 'separate', salt: 'nacl', khBrand: 'KH Smart Component', caBrand: 'Ca Smart Component', kh: 17.5, ca: 25,
+    note: t`Die Mg-Komponente hebt Magnesium nur um 0,34 mg/l je 10 ml und 100 Liter. Dosiere sie nach deinem gemessenen Verbrauch, AquaCalc rechnet hier nur KH und Calcium.` },
   // Reef Zlements Z-Complete: 10000 dKH und 71 g Ca je Liter, 10 ml +1 dKH, erhält laut Hersteller das Ionenverhältnis
   { id: 'rz-complete', name: 'Reef Zlements Z-Complete', system: 'duo', salt: 'full', khBrand: 'Z-Complete 1 (KH)', caBrand: 'Z-Complete 2 (Ca)', kh: 10, ca: 14.1 },
   // Reef Zlements: je 10 ml +1 dKH, +20 mg/l Ca, +10 mg/l Mg
