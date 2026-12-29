@@ -14,6 +14,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 - **Beleuchtung:** Einstellungen der Leuchten hinterlegen, aus der Exportdatei (Reef Flare Pro, EcoTech und AquaIllumination) oder von Hand. Mehrere Leuchten mit derselben Einstellung stehen gemeinsam.
 - **Tiere und Fotos:** Besatz mit Artenkatalog, Korallenwachstum im Fotovergleich.
 - **Mehrere Aquarien**, jedes mit eigenen Daten.
+- **Anordnung:** Abschnitte auf „Heute“, im Verlauf und unter „Becken“ verschieben oder ausblenden.
 - **Hilfe:** Schritt für Schritt, mit Hinweis auf den nächsten Schritt.
 - **Deutsch und Englisch.**
 
@@ -49,6 +50,7 @@ einen kleinen Dienst bei Cloudflare. Ohne beide funktioniert alles andere weiter
 | `docs/js/demo-photos.js` | Gezeichnete Beispielfotos für die Demo |
 | `docs/vendor/pdfjs/` | pdf.js 4.10.38 (Apache-2.0), wird erst beim Einlesen eines PDFs geladen |
 | `docs/js/store.js` | Lokaler Speicher, Zusammenführen von Ständen |
+| `docs/js/layout.js` | Reihenfolge und Sichtbarkeit der Abschnitte je Seite |
 | `docs/js/tanks.js` | Mehrere Aquarien: je eigener Speicherstand, Sicherung und Einlesen |
 | `docs/js/legacy.js` | Übernahme der alten Tabs KH, CA, Setup |
 | `docs/js/sheet.js` | Abschied vom früheren Abgleich über ein Google Sheet: ein letztes Mal abholen, dann trennen |

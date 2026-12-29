@@ -7,6 +7,7 @@ import { KEYS as ICP_KEYS } from './icp.js';
 import { cleanDevice } from './devices.js';
 import { cleanLight } from './lights.js';
 import { SALT_NAMES, saltOf } from './dosing.js';
+import { cleanLayout } from './layout.js';
 import { t } from './i18n.js';
 
 const KEY = 'aquacalc.v1';
@@ -24,6 +25,7 @@ export const DEFAULTS = {
   // Gehalt der Salzmischung bei 35 PSU (0 = unbekannt); refs = {param: [eigener Messwert, Sollwert der Referenzlösung]}
   saltKh: 0, saltCa: 0, saltMg: 0, refs: {},
   meters: {}, // Messgerät je Wert, wenn es in einer anderen Einheit anzeigt, z. B. {po4: 'hi736'}
+  layout: {}, // Reihenfolge und Sichtbarkeit der Abschnitte, siehe layout.js
 };
 
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
@@ -87,6 +89,7 @@ export function cleanSettings(s) {
     // Mehr als 50 % Abweichung ist kein Korrekturfall, sondern ein Tippfehler oder ein defekter Test
     if (Array.isArray(r) && num(r[0], 1e-6) && num(r[1], 1e-6) && r[1] / r[0] >= 0.5 && r[1] / r[0] <= 1.5) out.refs[k] = [r[0], r[1]];
   }
+  out.layout = cleanLayout(s.layout);
   if (num(s.updatedAt)) out.updatedAt = s.updatedAt;
   return out;
 }
