@@ -68,6 +68,7 @@ let view = 'today';
 let range = 90;
 let histTab = 'values'; // Verlauf: values, icp oder log
 let logKind = 'all';
+let tankTab = 'animals'; // Becken: animals, tech oder tasks
 let icpAll = false;
 const brand = (p, s = store.settings) => (p === 'mg' ? s.mgBrand || t`Mg-Lösung` : s.system === 'single' || p === 'kh' ? s.khBrand : s.caBrand);
 /** Lösungen mit eigener Pumpendosis; Magnesium zählt erst, wenn dafür ein Bedarf eingetragen ist. */
@@ -136,10 +137,11 @@ const views = {
       ${taskCard(due)}
       ${mainHero(list, s, day, rec)}
       ${values}
-      ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramCard(p, list, s, day)).join('')}
-      ${rec?.mismatch ? mismatchCard(rec.mismatch) : ''}
-      ${s.system === 'duo' ? balanceCard(C.balance(list, day, s.since)) : s.system === 'separate' ? amountsCard(C.amounts(list, solutions(s), day, s.since)) : ''}
-      ${saltCard(list, s, day)}`;
+      <section class="card stack wide"><h2>${t`Dosierung im Einzelnen`}</h2><div class="items">
+        ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramItem(p, list, s, day)).join('')}
+        ${balanceItem(rec?.mismatch, s.system === 'duo' ? C.balance(list, day, s.since) : null)}
+        ${s.system === 'separate' ? amountsItem(C.amounts(list, solutions(s), day, s.since)) : ''}
+        ${saltItem(list, s, day)}</div></section>`;
   },
 
   history() {
@@ -183,12 +185,16 @@ const views = {
     const row = (e) => `<li><button data-act="animal" data-id="${esc(e.id)}">${animalPic(e)}<span>${e.value > 1 ? `${fmt(e.value, 0)} × ` : ''}${esc(e.data.name)}
       <span class="muted small">${e.data.gone ? t`bis zum ${dateFull(e.data.gone)}` : t`seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
     const gone = animals.filter((e) => e.data.gone);
-    return `
-      ${tankCard()}
-      <section class="card stack"><h2>${t`Aufgaben`}</h2>
+    const tabs = `<div class="wide">${segment('tanktab', tankTab, [['animals', t`Tiere`], ['tech', t`Technik`], ['tasks', t`Aufgaben`]])}</div>`;
+    if (tankTab === 'tech') return tabs + gadgetCard(list) + lightCard(list);
+    if (tankTab === 'tasks') {
+      return `${tabs}
+      <section class="card stack wide"><h2>${t`Aufgaben`}</h2>
         ${all.length ? `<ul class="log plain">${all.map(taskRow).join('')}</ul>` : `<p class="muted">${t`Zum Beispiel Wasserwechsel alle 14 Tage oder Osmosefilter alle 6 Monate.`}</p>`}
         ${remindNote()}
-        <div class="btns"><button class="btn soft" data-act="task">${t`Aufgabe anlegen`}</button><button class="btn soft" data-act="remind">${t`Mitteilungen`}</button></div></section>
+        <div class="btns"><button class="btn soft" data-act="task">${t`Aufgabe anlegen`}</button><button class="btn soft" data-act="remind">${t`Mitteilungen`}</button></div></section>`;
+    }
+    return `${tabs}
       <section class="card stack"><h2>${t`Tiere`}</h2>
         ${Object.entries(GROUPS).map(([g, name]) => {
     const live = animals.filter((e) => e.data.group === g && !e.data.gone);
@@ -196,43 +202,38 @@ const views = {
   }).join('') || `<p class="muted">${t`Noch keine Tiere eingetragen.`}</p>`}
         ${gone.length ? `<details data-key="gone"><summary>${t`Nicht mehr im Becken (${gone.length})`}</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
         <div class="btns"><button class="btn soft" data-act="animal">${t`Tier eintragen`}</button><button class="btn soft" data-act="catalog">${t`Artenkatalog`}</button></div></section>
-      ${gadgetCard(list)}
-      ${lightCard(list)}
       ${growthCard(list)}
-      ${photoCard()}
-`;
+      ${photoCard()}`;
   },
 
   more() {
     const s = store.settings;
+    const cards = account.cards();
+    const state = account.summary();
     return `
-      <section class="card stack"><h2>${lang === 'de' ? 'Sprache / Language' : 'Language / Sprache'}</h2>${langPick()}</section>
-      ${account.cards()}
-      <form class="card stack" data-settings>
-        <h2>${t`Aquarium`}</h2>
+      ${sheetCard()}
+      <section class="card stack"><h2>${t`Dieses Aquarium`}</h2><div class="items">
+      ${setupItem('tank', t`Name, Volumen, Wunschwerte`, `<form class="stack" data-settings>
         ${field(t`Name`, 'name', s.name, '', 'text').replace('maxlength="60"', `maxlength="40" placeholder="${NAMELESS}"`)}
         ${field(t`Volumen`, 'volume', input(s.volume), t`Liter netto`)}
         <div class="pair">${field(t`Wunsch-KH`, 'khTarget', input(s.khTarget), 'dKH')}${field(t`Wunsch-Calcium`, 'caTarget', input(s.caTarget), 'mg/l')}${s.mgFactor > 0 ? field(t`Wunsch-Magnesium`, 'mgTarget', input(s.mgTarget), 'mg/l') : ''}</div>
         <p class="error" role="alert"></p>
-      </form>
-      <form class="card stack" data-settings>
-        <h2>${t`Dosierung`}</h2>
+      </form>`)}
+      ${setupItem('dosing', t`Dosierung`, `<form class="stack" data-settings>
         <p>${D.SYSTEM_NAMES[s.system]}${s.base ? ` ${t`und zusätzlich ${D.BASE_NAMES[s.base]}`}` : ''}</p>
         <div class="btns"><button type="button" class="btn soft" data-act="system">${t`Dosiersystem wählen`}</button>${s.base === 'reactor' ? reactorBtn : ''}</div>
         ${['duo', 'single'].includes(s.system) ? `<label class="field"><span>${t`Gemeinsame Dosis richtet sich nach`}</span><select name="strategy">
           ${options([['mean', t`Mittelwert aus KH und Ca`], ['kh', t`KH-Verbrauch`], ['ca', t`Ca-Verbrauch`]], s.strategy)}</select></label>` : ''}
         ${solutionFields(s)}
         <p class="error" role="alert"></p>
-      </form>
-      <form class="card stack" data-settings>
-        <h2>${t`Meersalz`}</h2>
+      </form>`)}
+      ${setupItem('salt', t`Meersalz`, `<form class="stack" data-settings>
         ${field(t`Bedarf`, 'saltPer', input(s.saltPer), t`g je Liter für 35 PSU, laut Packung`)}
         <p class="small"><b>${t`Gehalt des Meersalzes bei 35 PSU`}</b> <span class="muted">${t`laut Hersteller, falls bekannt`}</span></p>
         <div class="pair">${field('KH', 'saltKh', s.saltKh ? input(s.saltKh) : '', 'dKH')}${field(t`Calcium`, 'saltCa', s.saltCa ? input(s.saltCa) : '', 'mg/l')}${field(t`Magnesium`, 'saltMg', s.saltMg ? input(s.saltMg) : '', 'mg/l')}</div>
         <p class="error" role="alert"></p>
-      </form>
-      <form class="card stack" data-settings>
-        <h2>${t`Weitere Werte`}</h2>
+      </form>`)}
+      ${setupItem('values', t`Weitere Werte`, `<form class="stack" data-settings>
         <p class="muted small">${t`Was du auswählst, erscheint beim Eintragen und unter „Heute“.`}</p>
         ${R.EXTRA_GROUPS.map(([name, keys]) => `<div class="stack"><h3>${name}</h3><div class="chips">${keys.map((p) => `<label><input type="checkbox" name="active" value="${p}"${s.active.includes(p) ? ' checked' : ''}><span>${R.EXTRA[p].name}</span></label>`).join('')}</div></div>`).join('')}
         <details data-key="ranges"><summary>${t`Bereiche anpassen`}</summary><div class="stack">${['kh', 'ca', ...s.active].map((p) => {
@@ -240,9 +241,8 @@ const views = {
     return `<div class="pair">${field(t`${nameOf(p)} von`, `lo:${p}`, input(lo), R.info(p).unit)}${field(t`bis`, `hi:${p}`, input(hi), R.info(p).unit)}</div>`;
   }).join('')}</div></details>
         <p class="error" role="alert"></p>
-      </form>
-      <form class="card stack" data-settings>
-        <h2>${t`Tests mit Referenzlösung prüfen`}</h2>
+      </form>`)}
+      ${setupItem('refs', t`Tests mit Referenzlösung prüfen`, `<form class="stack" data-settings>
         <p class="muted small">${t`Miss eine Lösung mit bekanntem Gehalt und trage beide Werte ein. Neue Messungen rechnet die App dann um. Leere Felder schalten die Korrektur aus.`}</p>
         ${R.REF_KEYS.map((p) => {
     const r = s.refs[p];
@@ -250,18 +250,41 @@ const views = {
   }).join('')}
         <div class="note">${t`Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.`}</div>
         <p class="error" role="alert"></p>
-      </form>
-      ${sheetCard()}
-      <section class="card stack"><h2>${t`Daten`}</h2>
-        <p class="muted small">${t`Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Fotos sind dabei. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.`}</p>
+      </form>`)}
+      </div></section>
+      <section class="card stack"><h2>${t`App`}</h2><div class="items">
+      ${cards ? item('profile', t`Profil und Google Drive`, state.text, '', cards, { off: state.off }) : ''}
+      ${setupItem('lang', lang === 'de' ? 'Sprache / Language' : 'Language / Sprache', langPick())}
+      ${setupItem('data', t`Daten`, `        <p class="muted small">${t`Alles liegt in diesem Browser. Eine Sicherung enthält alle Aquarien. Fotos sind dabei. Ohne Abgleich ist eine Sicherung ab und zu sinnvoll.`}</p>
         <div class="btns"><button class="btn soft" data-act="backup">${t`Sicherung speichern`}</button>
         <button class="btn soft" data-act="import">${t`Datei einlesen`}</button></div>
         <p class="muted small">${t`Einlesen geht mit einer Sicherung oder mit CSV-Dateien der alten App (KH, Ca, Setup).`}</p>
-        <div><button class="btn danger" data-act="reset">${t`Alle Daten auf diesem Gerät löschen`}</button></div>
+        <div><button class="btn danger" data-act="reset">${t`Alle Daten auf diesem Gerät löschen`}</button></div>`)}
+      </div>
         <p class="small"><a href="${privacyPage}">${t`Datenschutz`}</a></p>
       </section>`;
   },
 };
+
+/** Zeile, die beim Antippen aufklappt. Hinweise in `alert` stehen darunter und sind immer zu sehen. */
+const item = (key, title, sub, value, body, { cls = '', off = false, alert = '' } = {}) => `<div class="item ${cls}"><details data-key="${key}">
+  <summary><span>${title}<span class="small ${off ? 'off' : 'muted'}" data-sum="${key}">${esc(sub)}</span></span>${value ? `<span class="val">${value}</span>` : ''}</summary>
+  <div class="stack">${body}</div></details>${alert}</div>`;
+/** Kurzfassung der Einstellungen in den Zeilen im Setup. */
+const SETUP_SUMS = {
+  tank: (s) => [tankName(), t`${fmt(s.volume)} Liter`, `KH ${val('kh', s.khTarget)}`, `Ca ${val('ca', s.caTarget)}`, ...(s.mgFactor > 0 ? [`Mg ${val('mg', s.mgTarget)}`] : [])].join(' · '),
+  dosing: (s) => [systemLabel(s), ...(s.base && s.system !== 'none' ? [D.BASE_NAMES[s.base]] : [])].join(' + '),
+  salt: (s) => t`${fmt(s.saltPer)} g je Liter`,
+  values: (s) => t`${s.active.length} ausgewählt`,
+  refs: (s) => Object.keys(s.refs).map((p) => R.info(p).name).join(', ') || t`keine Korrektur`,
+  lang: () => LANGS[lang],
+  data: () => t`Sicherung, Einlesen, Löschen`,
+};
+const setupItem = (key, title, body) => item(key, title, SETUP_SUMS[key](store.settings), '', body);
+/** Im Setup wird beim Speichern nicht neu gezeichnet, nur die Kurzfassungen ziehen nach. */
+function drawSums() {
+  for (const [key, text] of Object.entries(SETUP_SUMS)) { const out = $(`[data-sum="${key}"]`, main); if (out) out.textContent = text(store.settings); }
+}
 
 const LOG_KINDS = { all: ['m', 'x', 'd', 'n', 'i', 'l'], m: ['m', 'i'], x: ['x', 'd'], n: ['n', 'l'] };
 function valueCharts(list) {
@@ -473,7 +496,6 @@ function tankRows() {
   }).join('')}</ul>`;
 }
 const newTankBtn = `<button type="button" class="btn soft" data-act="tankedit">${t`Weiteres Aquarium anlegen`}</button>`;
-const tankCard = () => `<section class="card stack"><h2>${tanks.list.length > 1 ? t`Aquarien` : t`Aquarium`}</h2>${tankRows()}<div>${newTankBtn}</div></section>`;
 
 function openTank(id) {
   if (id === tanks.active) { sheet.close(); return; }
@@ -636,44 +658,48 @@ function hero(r) {
   </section>`;
 }
 
-function paramCard(p, list, s, day) {
+function paramItem(p, list, s, day) {
   const b = C.boost(list, p, s, day);
   const { name, unit } = DOSED[p];
+  const title = `<b><i class="key"></i>${shortName(p)}</b>`;
   const single = s.system === 'single' && p !== 'mg';
   if (!b) {
-    return `<section class="card stack ${p}"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2>
-      <p class="muted">${t`Noch nicht gemessen.`}</p><div><button class="btn soft" data-act="add">${t`Messung eintragen`}</button></div></section>`;
+    return item(p, title, t`Noch nicht gemessen.`, '', `<div><button class="btn soft" data-act="add">${t`Messung eintragen`}</button></div>`, { cls: p });
   }
   const c = C.consumption(list, p, s);
   let action;
-  if (b.missing <= 1e-9 || (b.ml === 0 && !b.dayLimitReached)) action = `<p class="ok">${t`Wunschwert erreicht`}</p>`;
+  let sub = t`unter dem Wunschwert`;
+  if (b.missing <= 1e-9 || (b.ml === 0 && !b.dayLimitReached)) action = `<p class="ok">${sub = t`Wunschwert erreicht`}</p>`;
   else if (b.dayLimitReached) {
+    sub = t`Für heute reicht es`;
     action = `<div class="note">${t`Für heute reicht es: höchstens +${fmt(b.maxStep)} ${unit} pro Tag. Morgen geht es weiter.`}</div>`;
   } else if (single && p === 'ca') {
     action = `<div class="note">${t`${esc(s.khBrand)} hebt immer auch KH. Fehlt nur Calcium, gleiche es mit einem reinen Calciumpräparat aus, siehe Rechner.`}</div>`;
   } else {
+    sub = t`Einmalgabe ${fmt(b.ml)} ml möglich`;
     action = `<div class="note stack"><p>${t`<b>Einmalgabe ${fmt(b.ml)} ml</b> hebt ${name} um ${fmt(b.ml / C.mlPerUnit(p, s), p === 'kh' ? 2 : 0)} ${unit}.`}${single ? ` ${t`Calcium steigt dabei um etwa ${fmt(b.ml / C.mlPerUnit('ca', s), 0)} mg/l.`}` : ''}
       ${b.limited ? t`Mehr als +${fmt(b.maxStep)} ${unit} pro Tag ist zu viel, der Rest verteilt sich auf insgesamt ${b.daysNeeded} Tage.` : ''}</p>
       ${s.system === 'duo' && p !== 'mg' ? `<p class="small muted">${t`Eine Gabe nur einer Lösung verschiebt das Verhältnis KH zu Ca.`}</p>` : ''}
       <div><button class="btn soft" data-act="book" data-param="${single ? 'both' : p}" data-ml="${b.ml}" style="background:var(--surface)">${t`${fmt(b.ml)} ml als gegeben buchen`}</button></div></div>`;
   }
-  return `<section class="card stack ${p}">
-    <div class="row"><h2><i class="key"></i>${PARAM_NAMES[p]}</h2><span class="muted small">${ago(b.last.date)}</span></div>
-    <p class="row"><span>${t`Gemessen`} <b>${val(p, b.last.value)} ${unit}</b></span><span>${t`Wunsch ${val(p, b.target)}`}</span></p>
+  const need = c && (s.system === 'none' ? t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag` : t`${fmt(c.need)} ml/Tag`);
+  return item(p, title, sub, need ? `<b>${need}</b><span class="small muted">${useName(s)}</span>` : '', `
+    <p class="row"><span>${t`Gemessen`} <b>${val(p, b.last.value)} ${unit}</b> <span class="muted small">${ago(b.last.date)}</span></span><span>${t`Wunsch ${val(p, b.target)}`}</span></p>
     ${b.pending > 0 ? `<p class="small muted">${t`Seither ${fmt(b.pending)} ml gegeben, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>` : ''}
     ${action}
-    ${c ? consumptionBlock(p, c, s) : `<p class="small muted">${s.system !== 'none' && C.doseOn(list, p, day) === null ? t`Für den Verbrauch fehlt die Pumpendosis. Trage 0 ein, wenn du nichts dosierst.` : `${t`Der Verbrauch erscheint nach der zweiten Messung.`}${changedNote(list)}`}</p>`}
-  </section>`;
+    ${c ? consumptionBlock(p, c, s) : `<p class="small muted">${s.system !== 'none' && C.doseOn(list, p, day) === null ? t`Für den Verbrauch fehlt die Pumpendosis. Trage 0 ein, wenn du nichts dosierst.` : `${t`Der Verbrauch erscheint nach der zweiten Messung.`}${changedNote(list)}`}</p>`}`, { cls: p, alert: c ? consumptionAlerts(p, c, s) : '' });
 }
 
+const useName = (s) => (s.base ? t`Restbedarf` : t`Verbrauch`);
+/** Was den Verbrauch unbrauchbar macht, bleibt auch bei zugeklappter Zeile sichtbar. */
+const consumptionAlerts = (p, c, s) => `${c.negative && !s.base ? `<div class="note warn"><b>${t`Messung prüfen.`}</b> ${t`Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.`}</div>` : ''}
+    ${c.days < 3 && p !== 'mg' ? `<div class="note warn"><b>${t`Kurzes Intervall.`}</b> ${t`Nur ${c.days} ${c.days === 1 ? t`Tag` : t`Tage`} zwischen den Messungen, das Ergebnis ist sehr ungenau.`}</div>` : ''}`;
 function consumptionBlock(p, c, s) {
   const { unit } = DOSED[p];
   const over = c.negative && s.base; // mit Kalkreaktor ist das kein Messfehler
-  return `<p class="row"><span>${s.base ? t`Restbedarf` : t`Verbrauch`}</span><span>${s.system === 'none' ? `<b>${t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag`}</b> <span class="muted small">±${fine(p, c.tol)}</span>`
+  return `<p class="row"><span>${useName(s)}</span><span>${s.system === 'none' ? `<b>${t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag`}</b> <span class="muted small">±${fine(p, c.tol)}</span>`
     : `<b>${t`${fmt(c.need)} ml/Tag`}</b> <span class="muted small">±${fmt(c.err)}</span>`}</span></p>
     ${over && -c.total > c.err * c.days ? `<div class="note">${t`${D.BASE_NAMES[s.base]} liefert mehr, als dein Becken verbraucht. ${DOSED[p].name} steigt auch ohne Dosierung um ${fine(p, c.drift)} ${unit} pro Tag.`}</div>` : ''}
-    ${c.negative && !over ? `<div class="note warn"><b>${t`Messung prüfen.`}</b> ${t`Der Wert stieg stärker, als die Zugaben erklären. Verbrauch auf 0 gesetzt.`}</div>` : ''}
-    ${c.days < 3 && p !== 'mg' ? `<div class="note warn"><b>${t`Kurzes Intervall.`}</b> ${t`Nur ${c.days} ${c.days === 1 ? t`Tag` : t`Tage`} zwischen den Messungen, das Ergebnis ist sehr ungenau.`}</div>` : ''}
     ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.date >= c.prev.date && e.date < c.last.date)
     ? `<div class="note">${t`Zwischen den Messungen gab es einen Wasserwechsel. Er ist nicht eingerechnet und kann den Verbrauch verfälschen.`}</div>` : ''}
     <details data-key="calc-${p}"><summary>${t`Rechenweg`}</summary><table class="calc">
@@ -684,45 +710,43 @@ function consumptionBlock(p, c, s) {
       <tr><td><b>${t`Verbrauch gesamt`}</b></td><td><b>${fmt(c.total)} ml</b></td></tr></table></details>`;
 }
 
-function mismatchCard(m) {
-  return `<section class="card stack"><h2>${t`Verbrauch KH und Ca`}</h2>${m.warn
-    ? `<div class="note warn">${t`<b>${PARAMS[m.higher].name}-Verbrauch ist höher,</b> um ${fmt(m.diff)} ml/Tag. Das ist mehr als die Messgenauigkeit (±${fmt(m.noise)}). Mit gleicher Dosis driftet ein Wert langsam weg: Messungen gegenprüfen und beobachten.`}</div>${store.settings.system === 'duo' ? `<p class="small muted">${t`Bleibt der Unterschied, kannst du auf eigene Mengen je Lösung umstellen.`}</p><div><button class="btn soft" data-act="system" data-id="own-separate">${t`Einzeln dosieren`}</button></div>` : ''}`
-    : `<p class="ok">${t`Passt zusammen, die gleiche Dosis ist stimmig.`}</p><p class="small muted">${t`Unterschied ${fmt(m.diff)} ml/Tag bei ±${fmt(m.noise)} ml Messgenauigkeit.`}</p>`}</section>`;
+/** Passen KH und Calcium zusammen? Verbrauch und bisher dosierte Mengen in einer Zeile. */
+function balanceItem(m, b) {
+  if (!m && !b) return '';
+  const max = b && Math.max(b.kh.total, b.ca.total);
+  const body = `${m ? `<div><h3>${t`Verbrauch KH und Ca`}</h3>${m.warn ? '' : `<p class="ok">${t`Passt zusammen, die gleiche Dosis ist stimmig.`}</p>`}
+      <p class="small muted">${t`Unterschied ${fmt(m.diff)} ml/Tag bei ±${fmt(m.noise)} ml Messgenauigkeit.`}</p></div>` : ''}
+    ${b ? `<div class="row"><h3>${t`Dosierte Mengen`}</h3><span class="muted small">${t`seit ${dateLong(b.start)}`}</span></div>
+    ${['kh', 'ca'].map((p) => amountBar(p, b[p], max)).join('')}
+    ${b.warn ? '' : `<p class="ok">${t`KH und Ca sind im Gleichgewicht`}</p>`}` : ''}`;
+  const alert = `${m?.warn ? `<div class="note warn">${t`<b>${PARAMS[m.higher].name}-Verbrauch ist höher,</b> um ${fmt(m.diff)} ml/Tag. Das ist mehr als die Messgenauigkeit (±${fmt(m.noise)}). Mit gleicher Dosis driftet ein Wert langsam weg: Messungen gegenprüfen und beobachten.`}</div>${store.settings.system === 'duo' ? `<p class="small muted">${t`Bleibt der Unterschied, kannst du auf eigene Mengen je Lösung umstellen.`}</p><div><button class="btn soft" data-act="system" data-id="own-separate">${t`Einzeln dosieren`}</button></div>` : ''}` : ''}
+    ${b?.warn ? `<div class="note warn"><b>${t`Ungleich dosiert.`}</b> ${t`Von ${esc(brand(b.less))} kamen ${fmt(Math.abs(b.diff), 0)} ml weniger ins Becken. Auf Dauer droht eine Ionenverschiebung.`}</div>` : ''}`;
+  const off = Boolean(m?.warn || b?.warn);
+  return item('balance', `<b>${t`Gleichgewicht`}</b>`, off ? t`KH und Ca laufen auseinander` : t`KH und Ca passen zusammen`, '', body, { off, alert });
 }
+const amountBar = (p, x, max) => `<div class="${p}"><div class="row small"><span>${esc(brand(p))}</span><span><b>${fmt(x.total, 0)} ml</b>${x.extra ? ` <span class="muted">${t`davon ${fmt(x.extra, 0)} einzeln`}</span>` : ''}</span></div>
+      <div class="bar" style="width:${(x.total / max) * 100}%"></div></div>`;
 
-function balanceCard(b) {
-  if (!b) return '';
-  const max = Math.max(b.kh.total, b.ca.total);
-  return `<section class="card stack"><div class="row"><h2>${t`Dosierte Mengen`}</h2><span class="muted small">${t`seit ${dateLong(b.start)}`}</span></div>
-    ${['kh', 'ca'].map((p) => `<div class="${p}"><div class="row small"><span>${esc(brand(p))}</span><span><b>${fmt(b[p].total, 0)} ml</b>${b[p].extra ? ` <span class="muted">${t`davon ${fmt(b[p].extra, 0)} einzeln`}</span>` : ''}</span></div>
-      <div class="bar" style="width:${(b[p].total / max) * 100}%"></div></div>`).join('')}
-    ${b.warn ? `<div class="note warn"><b>${t`Ungleich dosiert.`}</b> ${t`Von ${esc(brand(b.less))} kamen ${fmt(Math.abs(b.diff), 0)} ml weniger ins Becken. Auf Dauer droht eine Ionenverschiebung.`}</div>`
-    : `<p class="ok">${t`KH und Ca sind im Gleichgewicht`}</p>`}</section>`;
-}
-
-function amountsCard(b) {
+function amountsItem(b) {
   if (!b) return '';
   const max = Math.max(...b.list.map((x) => x.total));
-  return `<section class="card stack"><div class="row"><h2>${t`Dosierte Mengen`}</h2><span class="muted small">${t`seit ${dateLong(b.start)}`}</span></div>
-    ${b.list.map((x) => `<div class="${x.param}"><div class="row small"><span>${esc(brand(x.param))}</span><span><b>${fmt(x.total, 0)} ml</b>${x.extra ? ` <span class="muted">${t`davon ${fmt(x.extra, 0)} einzeln`}</span>` : ''}</span></div>
-      <div class="bar" style="width:${(x.total / max) * 100}%"></div></div>`).join('')}</section>`;
+  return item('amounts', `<b>${t`Dosierte Mengen`}</b>`, t`seit ${dateLong(b.start)}`, '', b.list.map((x) => amountBar(x.param, x, max)).join(''));
 }
 
 /** Dosieren hebt die Salinität: wie stark, und wie viel Beckenwasser dafür gegen Osmosewasser zu tauschen ist. */
-function saltCard(list, s, day) {
+function saltItem(list, s, day) {
   const last = C.measurements(list, 'sal').at(-1);
   const rise = C.saltRise(list, s, day, last?.value || undefined);
   if (!rise || rise.liters < 0.05) return '';
   const state = last ? R.rating('sal', last.value, s) : 0;
   const liters = fmt(rise.liters, rise.liters < 10 ? 1 : 0);
   const now = last ? t`Zuletzt gemessen: ${val('sal', last.value)} PSU, ${ago(last.date)}.` : t`Noch nicht gemessen, gerechnet mit 35 PSU.`;
-  return `<section class="card stack" id="saltcard"><h2>${t`Salinität durch Dosierung`}</h2>
+  return item('saltrise', `<b>${t`Salinität durch Dosierung`}</b>`, state < 0 ? t`Vorerst nichts tauschen` : t`jede Woche gegen Osmosewasser tauschen`, state < 0 ? '' : `<b>${t`${liters} l`}</b>`, `
     <p class="row"><span>${t`Anstieg`}</span><b>${t`etwa ${signed(rise.perMonth, 2)} PSU im Monat`}</b></p>
     ${state < 0 ? `<div class="note">${t`<b>Vorerst nichts tauschen.</b> Die Salinität liegt unter deinem Bereich und steigt durch die Dosierung langsam an.`}</div>`
     : `<div class="note">${t`<b>Tausche einmal pro Woche ${liters} Liter Beckenwasser gegen Osmosewasser,</b> dann bleibt die Salinität gleich.`}</div>
-      ${state > 0 ? `<div class="note warn">${t`Die Salinität liegt schon über deinem Bereich. Senke sie zuerst mit dem Rechner „Salz“.`}</div>` : ''}
       <p class="small muted">${t`Beim Wasserwechsel geht es auch: Ersetze für jede Woche seit dem letzten Wechsel ${liters} Liter des neuen Salzwassers durch Osmosewasser.`}</p>`}
-    <p class="small muted">${now} ${t`Abschäumer und Wasserproben entziehen auch Salz. Miss deshalb regelmäßig nach.`}</p></section>`;
+    <p class="small muted">${now} ${t`Abschäumer und Wasserproben entziehen auch Salz. Miss deshalb regelmäßig nach.`}</p>`, { alert: state > 0 ? `<div class="note warn">${t`Die Salinität liegt schon über deinem Bereich. Senke sie zuerst mit dem Rechner „Salz“.`}</div>` : '' });
 }
 
 const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
@@ -803,8 +827,8 @@ function sheetNote() {
   if (!left || (account.signedIn && !Push.isOld())) return '';
   return `<section class="note wide stack"><p><b>${t`Der Abgleich mit dem Google Sheet ist beendet.`}</b> ${t`Deine Daten sind auf diesem Gerät.`}
     ${account.signedIn ? '' : t`Für mehrere Geräte und als Sicherung gibt es jetzt das Profil im Setup, für Fotos dein Google Drive.`}
-    ${Push.isOld() ? t`Mitteilungen schaltest du unter „Becken“ einmal neu ein.` : ''}</p>
-    <div class="btns">${account.signedIn ? '' : `<button class="btn" data-view="more">${t`Setup öffnen`}</button>`}<button class="btn${account.signedIn ? '' : ' soft'}" data-act="sheetseen">${t`Verstanden`}</button></div></section>`;
+    ${Push.isOld() ? t`Mitteilungen schaltest du unter „Becken“ bei „Aufgaben“ einmal neu ein.` : ''}</p>
+    <div class="btns">${account.signedIn ? '' : `<button class="btn" data-act="show" data-to="more" data-tab="profile">${t`Setup öffnen`}</button>`}<button class="btn${account.signedIn ? '' : ' soft'}" data-act="sheetseen">${t`Verstanden`}</button></div></section>`;
 }
 function unlink(s) {
   s.setSync(null);
@@ -839,11 +863,10 @@ function render() {
   main.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); });
   document.querySelectorAll('.nav [data-view]').forEach((b) => (b.dataset.view === view
     ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-  const many = tanks.list.length > 1;
-  $('#tankswitch').hidden = !many;
+  $('#tankswitch').hidden = false;
   $('#tankswitch').textContent = tankName();
   $('#tankswitch').setAttribute('aria-label', t`Aquarium wechseln, ausgewählt: ${tankName()}`);
-  $('#title').textContent = { today: many ? t`Heute` : store.settings.name || 'AquaCalc', history: t`Verlauf`, calc: t`Rechner`, tank: t`Becken`, more: t`Setup` }[view];
+  $('#title').textContent = { today: t`Heute`, history: t`Verlauf`, calc: t`Rechner`, tank: t`Becken`, more: t`Setup` }[view];
   $('#setup').toggleAttribute('data-on', view === 'more');
   loadPhotos(main);
   if (view === 'history') drawCharts();
@@ -2474,7 +2497,15 @@ async function copy(text, msg) {
 const actions = {
   help: openHelp,
   topic: (d) => openTopic(d.key),
-  show: (d) => { sheet.close(); if (d.tab) histTab = d.tab; go(d.to); },
+  /** `tab` ist ein Reiter im Verlauf oder Becken, im Setup die Zeile, die offen sein soll. */
+  show(d) {
+    sheet.close();
+    if (d.tab && d.to === 'history') histTab = d.tab;
+    if (d.tab && d.to === 'tank') tankTab = d.tab;
+    go(d.to);
+    const row = d.to === 'more' && $(`details[data-key="${d.tab}"]`, main);
+    if (row) { row.open = true; row.scrollIntoView({ block: 'nearest' }); }
+  },
   lang: (d) => switchLang(d.v),
   add: (d) => openAdd(d.type),
   addtype: (d) => { const date = ($('form', sheet).elements.date && readDate($('form', sheet))) ?? C.today(); addState.type = d.v; drawAdd(date); },
@@ -2545,6 +2576,7 @@ const actions = {
   icpall: (d) => { icpAll = d.v === '1'; render(); },
   trend(d) { histTab = 'values'; if (![30, 90].includes(range) || C.measurements(store.entries, d.param).at(-1)?.date < C.addDays(C.today(), -range)) range = 0; go('history'); $(`[data-chart=${d.param}]`)?.closest('.card').scrollIntoView({ block: 'center' }); },
   histtab: (d) => { histTab = d.v; render(); },
+  tanktab: (d) => { tankTab = d.v; render(); },
   logkind: (d) => { logKind = d.v; render(); },
   icpedit: (d) => { const e = store.entries.find((x) => x.id === d.id); if (e) openIcpCheck({ date: e.date, ...e.data }, e.id); },
   addphoto: (d) => pickPhotos(d.owner),
@@ -2707,7 +2739,7 @@ function watch(s) {
   watched.add(s);
   s.subscribe((source) => {
     // Im Setup nicht neu zeichnen, solange dort getippt wird
-    if (s === store && !(view === 'more' && source === 'local')) render();
+    if (s === store) { if (view === 'more' && source === 'local') drawSums(); else render(); }
     account.soon();
     Push.soon();
     // Neues Gerät, auch über das Profil oder „Rückgängig“
