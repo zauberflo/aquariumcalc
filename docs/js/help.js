@@ -32,6 +32,15 @@ export const TOPICS = [
         t`Zum Wechseln tippst du wieder oben auf den Namen und wählst das andere Aquarium aus.`,
       ],
       go: [t`Weiteres Aquarium anlegen`, { act: 'tankedit' }] },
+    { key: 'anordnen', title: t`Ich will die Seiten anders anordnen`,
+      steps: [
+        t`Öffne „Heute“, „Verlauf“ oder „Becken“ und tippe ganz unten auf „Abschnitte anordnen“.`,
+        t`Zieh einen Abschnitt am Griff links an seinen Platz oder tippe auf die Pfeile.`,
+        t`Was du nicht brauchst, blendest du aus: Nimm den Haken weg.`,
+        t`Tippe auf „Speichern“.`,
+      ],
+      note: t`Die Anordnung gilt für das gewählte Aquarium. Mit „Standard wiederherstellen“ bekommst du die ursprüngliche zurück.`,
+      go: [t`Seite „Heute“ anordnen`, { act: 'layout', page: 'today' }] },
   ] },
   { name: t`Messen und dosieren`, items: [
     { key: 'messen', title: t`Ich habe gemessen`,

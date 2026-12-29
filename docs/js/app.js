@@ -21,6 +21,7 @@ import * as D from './dosing.js';
 import * as G from './devices.js';
 import * as Feed from './feed.js';
 import * as Direct from './direct.js';
+import { arrange, reorder } from './layout.js';
 import { TOPICS, pieces, topic } from './help.js';
 import { pushUrl } from './firebase-config.js';
 
@@ -68,6 +69,7 @@ let view = 'today';
 let before = 'today'; // Seite vor dem Setup, dorthin führt das ✕
 let range = 90;
 let histTab = 'values'; // Verlauf: values, icp oder log
+let peek = ''; // ausgeblendeter Verlauf, der nach Antippen des Messwerts trotzdem zu sehen ist
 let logKind = 'all';
 let tankTab = 'animals'; // Becken: animals, tech oder tasks
 let icpAll = false;
@@ -135,14 +137,16 @@ const views = {
     const warnings = C.setupWarnings(s);
     return `
       ${warnings.length ? `<div class="note warn wide"><b>${t`Setup prüfen.`}</b> ${warnings.map(esc).join(' ')}</div>` : ''}
-      ${taskCard(due)}
-      ${mainHero(list, s, day, rec)}
-      ${values}
-      <section class="card stack wide"><h2>${t`Dosierung im Einzelnen`}</h2><div class="items">
+      ${arranged('today', {
+    due: () => taskCard(due),
+    hero: () => mainHero(list, s, day, rec),
+    values: () => values,
+    details: () => `<section class="card stack wide"><h2>${t`Dosierung im Einzelnen`}</h2><div class="items">
         ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramItem(p, list, s, day)).join('')}
         ${balanceItem(rec?.mismatch, s.system === 'duo' ? C.balance(list, day, s.since) : null)}
         ${s.system === 'separate' ? amountsItem(C.amounts(list, solutions(s), day, s.since)) : ''}
-        ${saltItem(list, s, day)}</div></section>`;
+        ${saltItem(list, s, day)}</div></section>`,
+  })}`;
   },
 
   history() {
@@ -187,7 +191,7 @@ const views = {
       <span class="muted small">${e.data.gone ? t`bis zum ${dateFull(e.data.gone)}` : t`seit ${dateFull(e.date)}`}${e.data.note ? ` · ${esc(e.data.note)}` : ''}</span></span></button></li>`;
     const gone = animals.filter((e) => e.data.gone);
     const tabs = `<div class="wide">${segment('tanktab', tankTab, [['animals', t`Tiere`], ['tech', t`Technik`], ['tasks', t`Aufgaben`]])}</div>`;
-    if (tankTab === 'tech') return tabs + gadgetCard(list) + lightCard(list);
+    if (tankTab === 'tech') return tabs + arranged('tech', { gadgets: () => gadgetCard(list), lights: () => lightCard(list) });
     if (tankTab === 'tasks') {
       return `${tabs}
       <section class="card stack wide"><h2>${t`Aufgaben`}</h2>
@@ -195,16 +199,14 @@ const views = {
         ${remindNote()}
         <div class="btns"><button class="btn soft" data-act="task">${t`Aufgabe anlegen`}</button><button class="btn soft" data-act="remind">${t`Mitteilungen`}</button></div></section>`;
     }
-    return `${tabs}
-      <section class="card stack"><h2>${t`Tiere`}</h2>
+    const animalCard = () => `<section class="card stack"><h2>${t`Tiere`}</h2>
         ${Object.entries(GROUPS).map(([g, name]) => {
     const live = animals.filter((e) => e.data.group === g && !e.data.gone);
     return live.length ? `<div><h3>${name}</h3><ul class="log plain">${live.map(row).join('')}</ul></div>` : '';
   }).join('') || `<p class="muted">${t`Noch keine Tiere eingetragen.`}</p>`}
         ${gone.length ? `<details data-key="gone"><summary>${t`Nicht mehr im Becken (${gone.length})`}</summary><ul class="log plain">${gone.map(row).join('')}</ul></details>` : ''}
-        <div class="btns"><button class="btn soft" data-act="animal">${t`Tier eintragen`}</button><button class="btn soft" data-act="catalog">${t`Artenkatalog`}</button></div></section>
-      ${growthCard(list)}
-      ${photoCard()}`;
+        <div class="btns"><button class="btn soft" data-act="animal">${t`Tier eintragen`}</button><button class="btn soft" data-act="catalog">${t`Artenkatalog`}</button></div></section>`;
+    return tabs + arranged('animals', { animals: animalCard, growth: () => growthCard(list), photos: photoCard });
   },
 
   more() {
@@ -252,6 +254,8 @@ const views = {
         <div class="note">${t`Vorhandene Messungen bleiben, wie sie sind. Schaltest du die Korrektur für KH oder Calcium ein, um oder aus, passt der berechnete Verbrauch erst wieder nach zwei neuen Messungen.`}</div>
         <p class="error" role="alert"></p>
       </form>`)}
+      ${setupItem('layout', t`Abschnitte anordnen`, `<p class="muted small">${t`Lege je Seite fest, was du in welcher Reihenfolge siehst.`}</p>
+        <div class="btns">${Object.entries(PAGE_NAMES).map(([page, name]) => `<button class="btn soft" data-act="layout" data-page="${page}">${name}</button>`).join('')}</div>`)}
       </div></section>
       <section class="card stack"><h2>${t`App`}</h2><div class="items">
       ${cards ? item('profile', t`Profil und Google Drive`, state.text, '', cards, { off: state.off }) : ''}
@@ -267,6 +271,70 @@ const views = {
   },
 };
 
+// --- Anordnung der Abschnitte (layout.js) -------------------------------
+const PAGE_NAMES = { today: t`Heute`, charts: t`Verlauf`, animals: t`Becken: Tiere`, tech: t`Becken: Technik` };
+const SECTION_NAMES = { due: t`Heute fällig`, hero: t`Tagesdosis`, values: t`Messwerte`, details: t`Dosierung im Einzelnen`,
+  animals: t`Tiere`, growth: t`Wachstum der Korallen`, photos: t`Fotos`, gadgets: t`Geräte`, lights: t`Beleuchtung` };
+/** Im unberührten Aquarium fehlt der Knopf, dort gibt es noch nichts anzuordnen. */
+const layoutBtn = (page) => (!store.entries.length && !Object.keys(store.settings.layout).length ? '' : `<div class="wide arrangebtn"><button class="btn" data-act="layout" data-page="${page}">${t`Abschnitte anordnen`}</button></div>`);
+/** Zeichnet die Abschnitte einer Seite in der gewählten Reihenfolge. */
+function arranged(page, draw) {
+  const on = arrange(page, store.settings.layout).filter((x) => x.on || x.key === peek);
+  return (on.map((x) => draw[x.key]()).join('') || `<p class="muted wide">${t`Hier ist gerade nichts zu sehen. Ausgeblendete Abschnitte holst du unten zurück.`}</p>`) + layoutBtn(page);
+}
+const measured = (list) => new Set(['kh', 'ca', ...list.filter((e) => e.type === 'm').map((e) => e.param)]);
+const layoutRows = (page, layout) => {
+  const have = page === 'charts' && measured(store.entries);
+  return arrange(page, layout).filter((x) => !have || have.has(x.key)).map(({ key, on }) => {
+    const name = page === 'charts' ? nameOf(key) : SECTION_NAMES[key];
+    return `<li data-key="${key}"><span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span>
+      <label><input type="checkbox"${on ? ' checked' : ''}><span>${name}</span></label>
+      <button type="button" data-act="layoutmove" data-n="-1" aria-label="${t`${name} nach oben`}">↑</button><button type="button" data-act="layoutmove" data-n="1" aria-label="${t`${name} nach unten`}">↓</button></li>`;
+  }).join('');
+};
+function openLayout(page) {
+  const own = store;
+  openSheet(t`Abschnitte anordnen`, `<h3>${PAGE_NAMES[page]}</h3>
+    <p class="muted small">${t`Zieh am Griff links oder nimm die Pfeile. Ohne Haken ist ein Abschnitt ausgeblendet, auch mit seinen Warnungen.`}</p>
+    <ul class="arrange">${layoutRows(page, own.settings.layout)}</ul><p class="sr" role="status" id="moved"></p>
+    <button class="btn">${t`Speichern`}</button><button type="button" class="btn soft" data-act="layoutreset" data-page="${page}">${t`Standard wiederherstellen`}</button>`, () => {
+    const rows = [...sheet.querySelectorAll('.arrange li')].map((li) => ({ key: li.dataset.key, on: $('input', li).checked }));
+    try { own.saveSettings({ layout: { ...own.settings.layout, [page]: reorder(page, own.settings.layout, rows) } }); } catch { return t`Nicht gespeichert: Der Speicher des Browsers ist voll oder gesperrt.`; }
+    toast(t`Gespeichert`);
+    return '';
+  });
+  dragRows($('.arrange', sheet));
+}
+/** Verschiebt eine Zeile um einen Platz. Bewegt wird der Nachbar, so bleiben Fokus und Fingerführung erhalten. */
+function moveRow(li, n) {
+  const other = n < 0 ? li.previousElementSibling : li.nextElementSibling;
+  if (!other) return;
+  if (n < 0) li.after(other); else li.before(other);
+  const all = [...li.parentElement.children];
+  $('#moved', sheet).textContent = t`Platz ${all.indexOf(li) + 1} von ${all.length}`;
+}
+function dragRows(ul) {
+  let li = null;
+  ul.addEventListener('pointerdown', (ev) => {
+    const grip = ev.target.closest('.grip');
+    if (!grip || ev.button || li) return;
+    ev.preventDefault();
+    li = grip.parentElement;
+    li.classList.add('drag');
+    grip.setPointerCapture(ev.pointerId);
+  });
+  ul.addEventListener('pointermove', (ev) => {
+    if (!li) return;
+    const box = sheet.getBoundingClientRect();
+    if (ev.clientY > box.bottom - 50) sheet.scrollTop += 10; else if (ev.clientY < box.top + 50) sheet.scrollTop -= 10;
+    const middle = (x) => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
+    while (li.previousElementSibling && ev.clientY < middle(li.previousElementSibling)) moveRow(li, -1);
+    while (li.nextElementSibling && ev.clientY > middle(li.nextElementSibling)) moveRow(li, 1);
+  });
+  const stop = () => { li?.classList.remove('drag'); li = null; };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ul.addEventListener(type, stop);
+}
+
 /** Zeile, die beim Antippen aufklappt. Hinweise in `alert` stehen darunter und sind immer zu sehen. */
 const item = (key, title, sub, value, body, { cls = '', off = false, alert = '' } = {}) => `<div class="item ${cls}"><details data-key="${key}">
   <summary><span>${title}<span class="small ${off ? 'off' : 'muted'}" data-sum="${key}">${esc(sub)}</span></span>${value ? `<span class="val">${value}</span>` : ''}</summary>
@@ -278,6 +346,7 @@ const SETUP_SUMS = {
   salt: (s) => t`${fmt(s.saltPer)} g je Liter`,
   values: (s) => t`${s.active.length} ausgewählt`,
   refs: (s) => Object.keys(s.refs).map((p) => R.info(p).name).join(', ') || t`keine Korrektur`,
+  layout: (s) => (Object.keys(s.layout).length ? t`angepasst` : t`Standard`),
   lang: () => LANGS[lang],
   data: () => t`Sicherung, Einlesen, Löschen`,
 };
@@ -291,14 +360,19 @@ const LOG_KINDS = { all: ['m', 'x', 'd', 'n', 'i', 'l'], m: ['m', 'i'], x: ['x',
 function valueCharts(list) {
   const card = (p) => { const [lo, hi] = R.rangeOf(p, store.settings); return `<section class="card"><div class="row"><h2>${unitName(p)}</h2>
         <span class="muted small"><i class="swatch"></i>${t`Bereich ${val(p, lo)} bis ${val(p, hi)}`}</span></div><div class="chart" data-chart="${p}"></div></section>`; };
-  return `
-      ${['kh', 'ca'].map((p) => `<section class="card ${p}"><div class="row"><h2><i class="key"></i>${PARAMS[p].name} in ${PARAMS[p].unit}</h2>
+  const mainCard = (p) => `<section class="card ${p}"><div class="row"><h2><i class="key"></i>${PARAMS[p].name} in ${PARAMS[p].unit}</h2>
         <span class="muted small"><i class="swatch"></i>${rangeText(p, store.settings)} <i class="dash"></i>${t`Wunsch ${val(p, p === 'kh' ? store.settings.khTarget : store.settings.caTarget)}`}</span></div>
-        <div class="chart" data-chart="${p}"><p class="muted">${t`Keine Messungen in diesem Zeitraum.`}</p></div></section>`).join('')}
+        <div class="chart" data-chart="${p}"><p class="muted">${t`Keine Messungen in diesem Zeitraum.`}</p></div></section>`;
+  const have = measured(list);
+  if (store.settings.layout.charts) { // eigene Reihenfolge, dann ohne Überschriften der Gruppen
+    return arranged('charts', Object.fromEntries(R.RANGE_KEYS.map((p) => [p, () => (!have.has(p) ? '' : PARAMS[p] ? mainCard(p) : card(p))])));
+  }
+  return `
+      ${['kh', 'ca'].map(mainCard).join('')}
       ${R.EXTRA_GROUPS.map(([name, keys]) => {
-    const have = keys.filter((p) => list.some((e) => e.type === 'm' && e.param === p));
-    return have.length ? `<h2 class="group wide">${name}</h2>${have.map(card).join('')}` : '';
-  }).join('')}`;
+    const own = keys.filter((p) => have.has(p));
+    return own.length ? `<h2 class="group wide">${name}</h2>${own.map(card).join('')}` : '';
+  }).join('')}${layoutBtn('charts')}`;
 }
 
 const unitName = (p) => `${R.EXTRA[p].name}${R.EXTRA[p].unit ? ` in ${R.EXTRA[p].unit}` : ''}`;
@@ -879,8 +953,9 @@ function drawCharts() {
   const from = range ? C.addDays(C.today(), -range) : '';
   for (const p of ['kh', 'ca']) {
     const points = C.measurements(store.entries, p).filter((e) => e.date >= from);
-    if (!points.length) continue;
-    lineChart($(`[data-chart=${p}]`), {
+    const box = $(`[data-chart=${p}]`);
+    if (!box || !points.length) continue;
+    lineChart(box, {
       points, band: R.rangeOf(p, store.settings), target: p === 'kh' ? store.settings.khTarget : store.settings.caTarget, minSpan: p === 'kh' ? 1 : 30,
       color: `var(--${p})`, label: `${PARAMS[p].name} in ${PARAMS[p].unit}`, fmt: (n) => val(p, n), fmtDate: dateShort,
     });
@@ -896,6 +971,7 @@ function drawCharts() {
 }
 function go(v) {
   document.activeElement?.blur?.();
+  if (v !== 'history') peek = '';
   if (v === 'more' && view !== 'more') before = view;
   view = v; render(); scrollTo(0, 0);
 }
@@ -2510,6 +2586,9 @@ const actions = {
     if (row) { row.open = true; row.scrollIntoView({ block: 'nearest' }); }
   },
   lang: (d) => switchLang(d.v),
+  layout: (d) => { peek = ''; openLayout(d.page); },
+  layoutmove: (d, b) => moveRow(b.closest('li'), Number(d.n)),
+  layoutreset: (d) => { $('.arrange', sheet).innerHTML = layoutRows(d.page, {}); },
   add: (d) => openAdd(d.type),
   addtype: (d) => { const date = ($('form', sheet).elements.date && readDate($('form', sheet))) ?? C.today(); addState.type = d.v; drawAdd(date); },
   addparam: (d, b) => {
@@ -2577,7 +2656,7 @@ const actions = {
   icpskip: () => {}, // siehe openIcpCheck
   icptrend: (d) => openIcpTrend(d.k),
   icpall: (d) => { icpAll = d.v === '1'; render(); },
-  trend(d) { histTab = 'values'; if (![30, 90].includes(range) || C.measurements(store.entries, d.param).at(-1)?.date < C.addDays(C.today(), -range)) range = 0; go('history'); $(`[data-chart=${d.param}]`)?.closest('.card').scrollIntoView({ block: 'center' }); },
+  trend(d) { histTab = 'values'; peek = d.param; if (![30, 90].includes(range) || C.measurements(store.entries, d.param).at(-1)?.date < C.addDays(C.today(), -range)) range = 0; go('history'); $(`[data-chart=${d.param}]`)?.closest('.card').scrollIntoView({ block: 'center' }); },
   histtab: (d) => { histTab = d.v; render(); },
   tanktab: (d) => { tankTab = d.v; render(); },
   logkind: (d) => { logKind = d.v; render(); },

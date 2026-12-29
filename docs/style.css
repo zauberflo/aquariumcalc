@@ -207,6 +207,19 @@ details[open] summary::after { transform: rotate(90deg); }
 form:has([name=kind] :is([value=note], [value=set]):checked) .only-ww { display: none; }
 .key.both { background: linear-gradient(90deg, var(--kh) 50%, var(--ca) 50%); }
 
+/* Abschnitte anordnen */
+.arrangebtn { display: grid; justify-items: center; } .arrangebtn .btn { background: var(--surface); color: var(--ink); }
+.arrange { list-style: none; margin: 0; padding: 0; display: grid; }
+.arrange li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 44px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); background: var(--surface); }
+.arrange li:first-child { border-top: 0; }
+.arrange .drag { background: var(--sunk); border-radius: 13px; box-shadow: 0 4px 14px rgb(3 18 28 / .25); }
+.grip { display: grid; place-items: center; height: 56px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.grip svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.arrange label { display: flex; gap: 12px; align-items: center; min-height: 56px; font-weight: 600; } .arrange input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }
+.arrange label:has(input:not(:checked)) span { color: var(--muted); }
+.arrange button { height: 44px; border: 0; padding: 0; border-radius: 13px; background: none; color: var(--accent); font-size: 1.25rem; }
+.arrange li:first-child [data-n="-1"], .arrange li:last-child [data-n="1"] { opacity: .3; }
+
 /* Formulare */
 .field { display: grid; gap: 6px; min-width: 0; }
 .field > span, .field > label { font-size: .9375rem; font-weight: 600; }

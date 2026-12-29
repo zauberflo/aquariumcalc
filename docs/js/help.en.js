@@ -18,6 +18,12 @@ export const HELP_EN = {
   'Tippe ganz oben auf den Namen des Aquariums und dann auf „Weiteres Aquarium anlegen“.': 'Tap the tank’s name at the very top, then “Add another tank”.',
   'Gib Namen und Liter ein. Lösungen und Wunschwerte kannst du vom jetzigen Aquarium übernehmen.': 'Enter a name and the litres. You can copy solutions and target values from your current tank.',
   'Zum Wechseln tippst du wieder oben auf den Namen und wählst das andere Aquarium aus.': 'To switch, tap the name at the top again and choose the other tank.',
+  'Ich will die Seiten anders anordnen': 'I want to rearrange the pages',
+  'Öffne „Heute“, „Verlauf“ oder „Becken“ und tippe ganz unten auf „Abschnitte anordnen“.': 'Open “Today”, “History” or “Tank” and tap “Arrange sections” at the very bottom.',
+  'Zieh einen Abschnitt am Griff links an seinen Platz oder tippe auf die Pfeile.': 'Drag a section into place by the handle on the left, or tap the arrows.',
+  'Was du nicht brauchst, blendest du aus: Nimm den Haken weg.': 'Hide what you don’t need by removing its tick.',
+  'Die Anordnung gilt für das gewählte Aquarium. Mit „Standard wiederherstellen“ bekommst du die ursprüngliche zurück.': 'The arrangement applies to the selected tank. “Restore default” brings back the original one.',
+  'Seite „Heute“ anordnen': 'Arrange “Today”',
 
   'Messen und dosieren': 'Testing and dosing',
   'Ich habe gemessen': 'I’ve tested my water',
