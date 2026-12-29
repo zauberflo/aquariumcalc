@@ -40,7 +40,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 #tankswitch::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 4px 3px 8px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .gear { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; }
 .gear svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.gear[data-on] { color: var(--accent); }
+.gear[data-on] { color: var(--ink); background: var(--surface); border-radius: 50%; }
+.gear:not([data-on]) .x, .gear[data-on] svg:not(.x) { display: none; }
 .help { flex: none; min-height: 44px; border: 0; border-radius: 22px; padding: 0 14px 0 10px; display: flex; align-items: center; gap: 6px; background: var(--surface); font-weight: 600; }
 .help svg, .steps svg, .note svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
