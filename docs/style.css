@@ -158,6 +158,20 @@ details[open] summary::after { transform: rotate(90deg); }
 .off { color: var(--warn); font-weight: 600; }
 .log > li:first-child > button, .log > .task:first-child { border-top: 0; }
 
+/* Zeilen zum Aufklappen: Dosierung unter „Heute“ und Setup */
+.items { display: grid; min-width: 0; }
+.item { border-top: 1px solid var(--line); min-width: 0; }
+.item:first-child { border-top: 0; }
+.item > details > summary { color: inherit; font-weight: 400; min-height: 56px; padding: 6px 0; gap: 10px; }
+.item > details > summary > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item > details > summary .small { display: block; }
+.item > details > summary::after { margin: 0 4px; color: var(--muted); }
+.item > details > .stack { padding: 6px 0 18px; }
+.item > .note { margin-bottom: 12px; } .item > p, .item > div:not(.note) { margin-bottom: 12px; }
+.item .val { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.item .val b, .item summary b { font-weight: 600; }
+.item .card { padding: 0; border-radius: 0; } .item .card + .card { margin-top: 12px; } .item h2 { font-size: 1rem; }
+
 /* Aquarien */
 .tanks li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
 .tanks li:first-child { border-top: 0; }

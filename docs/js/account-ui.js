@@ -312,6 +312,14 @@ export function createAccountUi(app, { firebaseConfig = config.firebaseConfig, d
   // --- Anbindung ----------------------------------------------------------
   return {
     cards: () => accountCard() + driveCard(),
+    /** Eine Zeile für das Setup; `off`, wenn etwas zu tun ist */
+    summary() {
+      if (cloud?.state.wait) return { text: t`Dein Profil sichert noch nicht.`, off: true };
+      if (cloud?.trouble()) return { text: vaultText(), off: true };
+      if (driveError) return { text: t`Fotos nicht vollständig abgeglichen.`, off: true };
+      const vault = cloud?.state.vault;
+      return { text: [vault ? t`Angemeldet als ${vault.mail}` : t`Nicht angemeldet`, ...(drive?.connected ? [t`Google Drive verbunden`] : [])].join(' · '), off: false };
+    },
     /** Hinweise auf der Startseite, solange etwas zu tun ist */
     notice() {
       let out = '';

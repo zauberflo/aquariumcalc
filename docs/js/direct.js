@@ -256,7 +256,7 @@ function connect(url, protocol, openMs) {
     };
   });
 }
-const SILENT = t`Das Gerät antwortet nicht. Bist du im selben WLAN, und stimmt die IP-Adresse? Es kann auch sein, dass gerade eine andere App damit verbunden ist. Eine geänderte Adresse findest du unter „Becken“ mit „Geräte im WLAN suchen“.`;
+const SILENT = t`Das Gerät antwortet nicht. Bist du im selben WLAN, und stimmt die IP-Adresse? Es kann auch sein, dass gerade eine andere App damit verbunden ist. Eine geänderte Adresse findest du unter „Becken“ bei „Technik“ mit „Geräte im WLAN suchen“.`;
 const BLOCKED = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder den Weg über Home Assistant.`;
 const BLOCKED_LIGHT = t`Dieser Browser lässt keine direkte Verbindung zu. Nimm Chrome am Computer oder an Android, oder die Exportdatei der Leuchte.`;
 const DENIED = t`Der Zugriff auf Geräte im WLAN ist für AquaCalc gesperrt. Erlaube ihn in Chrome in den Einstellungen dieser Website.`;
