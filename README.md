@@ -5,7 +5,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 
 **[App öffnen](https://zauberflo.github.io/aquariumcalc/docs/)** · [Mit Beispieldaten ansehen](https://zauberflo.github.io/aquariumcalc/docs/?demo)
 
-- **Dosierung:** berechnet aus den Messungen den Verbrauch und die Tagesdosis. Je Aquarium wählbar: gleiche Mengen (z. B. Oceamo Duo), jede Lösung einzeln mit Magnesium (z. B. Balling Light), eine Lösung für alles (z. B. All-For-Reef), dazu oder allein Kalkreaktor oder Kalkwasser.
+- **Dosierung:** berechnet aus den Messungen den Verbrauch und die Tagesdosis. Je Aquarium wählbar: gleiche Mengen (z. B. Oceamo Duo), jede Lösung einzeln mit Magnesium (z. B. Balling Light), eine Lösung für alles (z. B. All-For-Reef), dazu oder allein Kalkreaktor oder Kalkwasser. Zeigt auch, wie stark die Dosierung die Salinität hebt und wie viel Beckenwasser dafür gegen Osmosewasser zu tauschen ist.
 - **Wasserwerte:** Verlauf von KH, Calcium, Magnesium, Nitrat, Phosphat, Salinität, Temperatur und pH.
 - **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.
@@ -89,6 +89,10 @@ Messtagen, bei Magnesium über bis zu 28 Tage. Einzelgaben gelten als nach der M
 Kalkreaktor und Kalkwasser laufen als Grundversorgung mit: Der berechnete Verbrauch ist dann das, was daneben noch fehlt.
 Nach einem Wechsel des Dosiersystems oder einer Umstellung des Reaktors zählen nur Messungen ab diesem Tag.
 Der Reaktor liefert `Auslauf (l/Tag) × (KH im Auslauf − KH im Becken) ÷ Volumen`, dazu etwa 7,2 mg/l Calcium je dKH.
+
+Salinität: Von der Dosierung bleiben je dKH 8,2 mg/l Natrium, je mg/l Calcium 1,8 mg/l und je mg/l Magnesium 2,9 mg/l
+Chlorid im Wasser. Dosiert ein System auch die übrigen Meersalze mit, gilt der Faktor 1,5. Das entspricht der Angabe von
+Oceamo (8,7 Liter Beckenwasser je Liter Duo durch Osmosewasser ersetzen).
 
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
 PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.

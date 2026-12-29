@@ -188,6 +188,29 @@ export function reactorSupply({ flow, kh }, tankKh, volume) {
 /** Auslauf in ml/min, mit dem KH stabil bliebe. drift = gemessene Änderung in dKH pro Tag. */
 export const reactorFlow = (flow, supply, drift) => Math.max(0, (flow * (supply - drift)) / supply);
 
+// Was nach dem Kalkaufbau vom Dosieren im Wasser bleibt, in mg/l: Natrium je dKH, Chlorid je mg/l Ca bzw. Mg
+const LEFT = { kh: 22.99 / 2.8, ca: (2 * 35.453) / 40.078, mg: (2 * 35.453) / 24.305 };
+// Aufschlag, wenn die übrigen Meersalze mitdosiert werden. Meersalz besteht zu etwa 70 % aus Kochsalz; mit 1,5 ergibt
+// sich die Angabe von Oceamo: je Liter Duo rund 8,7 Liter Beckenwasser durch Osmosewasser ersetzen.
+const FULL_SALT = 1.5;
+const SEAWATER = 1.023; // kg je Liter
+
+/**
+ * Wie stark die laufende Pumpendosis die Salinität hebt, in PSU pro Tag, und wie viel Beckenwasser pro Woche gegen
+ * Osmosewasser zu tauschen ist, damit sie gleich bleibt. Setzt voraus, dass KH, Ca und Mg dabei stabil bleiben.
+ */
+export function saltRise(entries, s, date, psu = 35) {
+  if (s.system === 'none' || s.salt === 'none' || !(s.volume > 0 && psu > 0)) return null;
+  const left = (p) => {
+    const mpe = mlPerUnit(p, s);
+    return mpe > 0 ? ((doseOn(entries, p, date) ?? 0) / mpe) * LEFT[p] : 0;
+  };
+  const mgPerLiter = (left('kh') + left('ca')) * (s.salt === 'full' ? FULL_SALT : 1) + left('mg');
+  if (!(mgPerLiter > 0)) return null;
+  const perDay = mgPerLiter / 1000 / SEAWATER;
+  return { perDay, perMonth: perDay * 30, liters: (perDay * 7 * s.volume) / psu };
+}
+
 /** Dosierte Mengen je Lösung von `from` bis heute (Pumpe bis gestern + alle Einzelgaben). */
 function dosed(entries, p, from, date) {
   const pump = pumped(entries, p, from, date);

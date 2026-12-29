@@ -105,3 +105,34 @@ test('Selbst angesetzte Lösung: Bedarf aus Gramm je Liter', () => {
   near(D.factorFor('mg', 400), 20.9, 0.1); // 10 ml = 5 mg/l
   near(D.factorFor('kh', 80), 37.5, 0.01);
 });
+
+test('Salinität: Oceamo-Beispiele, 6 bzw. 0,6 Liter Osmosewasser pro Woche', () => {
+  const duo = cleanSettings({ volume: 1000, khFactor: 10, caFactor: 14.2 });
+  assert.equal(duo.salt, 'full');
+  const day = '2026-12-12';
+  near(C.saltRise([e('d', 'both', '2026-12-01', 100)], duo, day).liters, 6.06, 0.05);
+  near(C.saltRise([e('d', 'both', '2026-12-01', 10)], { ...duo, volume: 100 }, day).liters, 0.606, 0.005);
+  // 1 dKH und passendes Calcium je Tag, nur Kochsalz: rund 0,6 PSU im Monat
+  const rise = C.saltRise([e('d', 'both', '2026-12-01', 100)], { ...duo, salt: 'nacl' }, day);
+  near(rise.perMonth, 0.606, 0.005);
+  assert.equal(C.saltRise([e('d', 'both', '2026-12-01', 0)], duo, day), null);
+  assert.equal(C.saltRise([e('d', 'both', '2026-12-01', 100)], { ...duo, salt: 'none' }, day), null);
+  assert.equal(C.saltRise([e('d', 'both', '2026-12-01', 100)], { ...duo, system: 'none' }, day), null);
+  assert.equal(C.saltRise([], duo, day), null);
+});
+
+test('Salinität: Magnesium zählt mit, ein fehlender Bedarf stört nicht', () => {
+  const list = [e('d', 'mg', '2026-12-01', 10)]; // 500 l: 10 ml = 1 mg/l Mg
+  near(C.saltRise(list, { ...S, salt: 'nacl' }, '2026-12-12').perDay, 2.917 / 1000 / 1.023, 1e-5);
+  assert.equal(C.saltRise(list, { ...S, salt: 'nacl', mgFactor: 0 }, '2026-12-12'), null);
+});
+
+test('Salinität: Daten ohne Angabe richten sich nach dem System', () => {
+  assert.equal(cleanSettings({ system: 'single', khBrand: 'Eigenes' }).salt, 'none');
+  assert.equal(cleanSettings({ system: 'separate', khBrand: 'Balling Light KH' }).salt, 'nacl');
+  assert.equal(cleanSettings({ system: 'duo', khBrand: 'Eigenes' }).salt, 'nacl');
+  assert.equal(cleanSettings({ system: 'duo', khBrand: 'Eigenes', salt: 'full' }).salt, 'full');
+  assert.equal(cleanSettings({ salt: 'toString' }).salt, 'full');
+  assert.equal(new Set(D.PRESETS.map((p) => p.id)).size, D.PRESETS.length);
+  assert.ok(D.PRESETS.every((p) => p.own || p.system === 'none' || p.salt in D.SALT_NAMES));
+});

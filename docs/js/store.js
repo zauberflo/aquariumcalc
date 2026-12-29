@@ -6,6 +6,7 @@ import { EXTRA_KEYS, RANGE_KEYS, METERS, REF_KEYS } from './reef.js';
 import { KEYS as ICP_KEYS } from './icp.js';
 import { cleanDevice } from './devices.js';
 import { cleanLight } from './lights.js';
+import { SALT_NAMES, saltOf } from './dosing.js';
 import { t } from './i18n.js';
 
 const KEY = 'aquacalc.v1';
@@ -17,6 +18,7 @@ export const DEFAULTS = {
   strategy: 'mean', updatedAt: 0,
   // Dosiersystem und Grundversorgung (siehe calc.js); since = Tag des letzten Wechsels; reactor = letzte Einstellung
   system: 'duo', base: '', since: '', reactor: { flow: 0, kh: 0 }, mgBrand: '', mgTarget: 1320,
+  salt: 'full', // Wirkung der Lösungen auf die Salinität, siehe SALT_NAMES in dosing.js
   // Weitere Werte: welche gemessen werden, eigene Bereiche, Salz laut Packung, optionale Mg-Lösung
   active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
   // Gehalt der Salzmischung bei 35 PSU (0 = unbekannt); refs = {param: [eigener Messwert, Sollwert der Referenzlösung]}
@@ -67,6 +69,7 @@ export function cleanSettings(s) {
   if (['mean', 'kh', 'ca'].includes(s.strategy)) out.strategy = s.strategy;
   if (['duo', 'separate', 'single', 'none'].includes(s.system)) out.system = s.system;
   if (['reactor', 'kalk'].includes(s.base)) out.base = s.base;
+  out.salt = Object.hasOwn(SALT_NAMES, s.salt ?? '') ? s.salt : saltOf(out);
   if (isIsoDate(s.since)) out.since = s.since;
   out.mgBrand = text(s.mgBrand, 60);
   out.reactor = { flow: num(s.reactor?.flow) ? s.reactor.flow : 0, kh: num(s.reactor?.kh) ? s.reactor.kh : 0 };
