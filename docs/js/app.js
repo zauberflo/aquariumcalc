@@ -143,7 +143,7 @@ const views = {
     values: () => values,
     details: () => `<section class="card stack wide"><h2>${t`Dosierung im Einzelnen`}</h2><div class="items">
         ${(mg ? ['kh', 'ca', 'mg'] : ['kh', 'ca']).map((p) => paramItem(p, list, s, day)).join('')}
-        ${balanceItem(rec?.mismatch, s.system === 'duo' ? C.balance(list, day, s.since) : null)}
+        ${balanceItem(rec?.mismatch, s.system === 'duo' ? C.balance(list, day, C.balanceFrom(s)) : null, s.system === 'duo' && s.balanceSince >= day ? s.balanceSince : '')}
         ${s.system === 'separate' ? amountsItem(C.amounts(list, solutions(s), day, s.since)) : ''}
         ${saltItem(list, s, day)}</div></section>`,
   })}`;
@@ -785,19 +785,20 @@ function consumptionBlock(p, c, s) {
       <tr><td><b>${t`Verbrauch gesamt`}</b></td><td><b>${fmt(c.total)} ml</b></td></tr></table></details>`;
 }
 
-/** Passen KH und Calcium zusammen? Verbrauch und bisher dosierte Mengen in einer Zeile. */
-function balanceItem(m, b) {
-  if (!m && !b) return '';
+/** Passen KH und Calcium zusammen? Verbrauch und bisher dosierte Mengen in einer Zeile; `reset` = Neubeginn des Vergleichs. */
+function balanceItem(m, b, reset) {
+  if (!m && !b && !reset) return '';
   const max = b && Math.max(b.kh.total, b.ca.total);
   const body = `${m ? `<div><h3>${t`Verbrauch KH und Ca`}</h3>${m.warn ? '' : `<p class="ok">${t`Passt zusammen, die gleiche Dosis ist stimmig.`}</p>`}
       <p class="small muted">${t`Unterschied ${fmt(m.diff)} ml/Tag bei ±${fmt(m.noise)} ml Messgenauigkeit.`}</p></div>` : ''}
     ${b ? `<div class="row"><h3>${t`Dosierte Mengen`}</h3><span class="muted small">${t`seit ${dateLong(b.start)}`}</span></div>
     ${['kh', 'ca'].map((p) => amountBar(p, b[p], max)).join('')}
-    ${b.warn ? '' : `<p class="ok">${t`KH und Ca sind im Gleichgewicht`}</p>`}` : ''}`;
+    ${b.warn ? '' : `<p class="ok">${t`KH und Ca sind im Gleichgewicht`}</p>`}` : reset ? `<p class="small muted">${t`Der Vergleich der dosierten Mengen beginnt am ${dateLong(reset)} neu.`}</p>` : ''}`;
   const alert = `${m?.warn ? `<div class="note warn">${t`<b>${PARAMS[m.higher].name}-Verbrauch ist höher,</b> um ${fmt(m.diff)} ml/Tag. Das ist mehr als die Messgenauigkeit (±${fmt(m.noise)}). Mit gleicher Dosis driftet ein Wert langsam weg: Messungen gegenprüfen und beobachten.`}</div>${store.settings.system === 'duo' ? `<p class="small muted">${t`Bleibt der Unterschied, kannst du auf eigene Mengen je Lösung umstellen.`}</p><div><button class="btn soft" data-act="system" data-id="own-separate">${t`Einzeln dosieren`}</button></div>` : ''}` : ''}
-    ${b?.warn ? `<div class="note warn"><b>${t`Ungleich dosiert.`}</b> ${t`Von ${esc(brand(b.less))} kamen ${fmt(Math.abs(b.diff), 0)} ml weniger ins Becken. Auf Dauer droht eine Ionenverschiebung.`}</div>` : ''}`;
+    ${b?.warn ? `<div class="note warn"><b>${t`Ungleich dosiert.`}</b> ${t`Von ${esc(brand(b.less))} kamen ${fmt(Math.abs(b.diff), 0)} ml weniger ins Becken. Auf Dauer droht eine Ionenverschiebung.`}</div>
+      <div><button class="btn soft" data-act="balancereset">${t`Vergleich zurücksetzen`}</button></div>` : ''}`;
   const off = Boolean(m?.warn || b?.warn);
-  return item('balance', `<b>${t`Gleichgewicht`}</b>`, off ? t`KH und Ca laufen auseinander` : t`KH und Ca passen zusammen`, '', body, { off, alert });
+  return item('balance', `<b>${t`Gleichgewicht`}</b>`, off ? t`KH und Ca laufen auseinander` : m || b ? t`KH und Ca passen zusammen` : t`Vergleich zurückgesetzt`, '', body, { off, alert });
 }
 const amountBar = (p, x, max) => `<div class="${p}"><div class="row small"><span>${esc(brand(p))}</span><span><b>${fmt(x.total, 0)} ml</b>${x.extra ? ` <span class="muted">${t`davon ${fmt(x.extra, 0)} einzeln`}</span>` : ''}</span></div>
       <div class="bar" style="width:${(x.total / max) * 100}%"></div></div>`;
@@ -2682,6 +2683,14 @@ const actions = {
   },
   system: (d) => (d.id ? openSystem(d.id) : openSystems()),
   reactor: openReactor,
+  /** Neubeginn am nächsten Tag: Eine Einzelgabe von heute würde sonst gleich wieder warnen. */
+  balancereset() {
+    const own = store;
+    const { balanceSince } = own.settings;
+    const next = C.addDays(C.today(), 1);
+    try { own.saveSettings({ balanceSince: next }); } catch { toast(FAIL); return; }
+    toast(t`Der Vergleich beginnt am ${dateLong(next)} neu.`, () => own.saveSettings({ balanceSince }));
+  },
   book: (d) => change([{ type: 'x', param: d.param, date: C.today(), value: Number(d.ml) }], [], t`${fmt(Number(d.ml))} ml gebucht`),
   tanks: () => openSheet(t`Aquarien`, `${tankRows()}${newTankBtn}`),
   tankopen: (d) => openTank(d.id),
