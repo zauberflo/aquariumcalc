@@ -72,6 +72,14 @@ export const TOPICS = [
       ],
       note: t`Heb einen Wert langsam an. AquaCalc teilt größere Mengen auf mehrere Tage auf.`,
       go: [t`Zum Rechner`, show('calc')] },
+    { key: 'ungleich', title: t`Was heißt „Ungleich dosiert“?`,
+      steps: [
+        t`AquaCalc vergleicht, wie viel KH- und Ca-Lösung in den letzten 30 Tagen ins Becken kam. Ab 5 % Unterschied erscheint der Hinweis.`,
+        t`Dosierst du wieder von beiden gleich viel, verschwindet er nach spätestens 30 Tagen von selbst.`,
+        t`Soll er gleich weg? Öffne „Heute“ und tippe unter dem Hinweis auf „Vergleich zurücksetzen“.`,
+      ],
+      note: t`Der Vergleich beginnt dann am nächsten Tag neu. Deine Einträge bleiben erhalten, an den Mengen im Becken ändert sich nichts.`,
+      go: [t`Hinweis ansehen`, show('today')] },
     { key: 'farben', title: t`Was bedeuten die Farben?`,
       steps: [
         t`Grün: Der Wert liegt im empfohlenen Bereich.`,

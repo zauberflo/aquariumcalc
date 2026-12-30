@@ -90,6 +90,7 @@ Messtagen, bei Magnesium über bis zu 28 Tage. Einzelgaben gelten als nach der M
 
 Kalkreaktor und Kalkwasser laufen als Grundversorgung mit: Der berechnete Verbrauch ist dann das, was daneben noch fehlt.
 Nach einem Wechsel des Dosiersystems oder einer Umstellung des Reaktors zählen nur Messungen ab diesem Tag.
+Der Hinweis „Ungleich dosiert“ vergleicht die Mengen der letzten 30 Tage. Zurücksetzen (`balanceSince`) lässt diesen Vergleich am nächsten Tag neu beginnen, ohne Einträge oder Verbrauch zu ändern.
 Der Reaktor liefert `Auslauf (l/Tag) × (KH im Auslauf − KH im Becken) ÷ Volumen`, dazu etwa 7,2 mg/l Calcium je dKH.
 
 Salinität: Von der Dosierung bleiben je dKH 8,2 mg/l Natrium, je mg/l Calcium 1,8 mg/l und je mg/l Magnesium 2,9 mg/l

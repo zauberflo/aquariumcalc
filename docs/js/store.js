@@ -17,8 +17,8 @@ export const DEFAULTS = {
   volume: 572, khBrand: 'Oceamo Duo KH', caBrand: 'Oceamo Duo Ca',
   khFactor: 10, caFactor: 14.2, khTarget: 7.5, caTarget: 420,
   strategy: 'mean', updatedAt: 0,
-  // Dosiersystem und Grundversorgung (siehe calc.js); since = Tag des letzten Wechsels; reactor = letzte Einstellung
-  system: 'duo', base: '', since: '', reactor: { flow: 0, kh: 0 }, mgBrand: '', mgTarget: 1320,
+  // Dosiersystem und Grundversorgung (siehe calc.js); since = Tag des letzten Wechsels; balanceSince = erster Tag im Vergleich der Mengen nach dem Zurücksetzen; reactor = letzte Einstellung
+  system: 'duo', base: '', since: '', balanceSince: '', reactor: { flow: 0, kh: 0 }, mgBrand: '', mgTarget: 1320,
   salt: 'full', // Wirkung der Lösungen auf die Salinität, siehe SALT_NAMES in dosing.js
   // Weitere Werte: welche gemessen werden, eigene Bereiche, Salz laut Packung, optionale Mg-Lösung
   active: ['temp', 'sal', 'mg', 'no3', 'po4', 'ph'], ranges: {}, saltPer: 38, mgFactor: 0,
@@ -73,6 +73,7 @@ export function cleanSettings(s) {
   if (['reactor', 'kalk'].includes(s.base)) out.base = s.base;
   out.salt = Object.hasOwn(SALT_NAMES, s.salt ?? '') ? s.salt : saltOf(out);
   if (isIsoDate(s.since)) out.since = s.since;
+  if (isIsoDate(s.balanceSince)) out.balanceSince = s.balanceSince;
   out.mgBrand = text(s.mgBrand, 60);
   out.reactor = { flow: num(s.reactor?.flow) ? s.reactor.flow : 0, kh: num(s.reactor?.kh) ? s.reactor.kh : 0 };
   for (const k of ['saltPer', 'mgFactor', 'saltKh', 'saltCa', 'saltMg']) if (num(s[k], 0.01)) out[k] = s[k];

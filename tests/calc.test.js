@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../docs/js/calc.js';
+import { cleanSettings } from '../docs/js/store.js';
 
 const S = { volume: 500, khFactor: 10, caFactor: 14, khTarget: 7.5, caTarget: 420, strategy: 'mean' };
 const e = (type, param, date, value) => ({ id: `${type}:${param}:${date}`, type, param, date, value, updatedAt: 1 });
@@ -54,6 +55,18 @@ test('Bilanz warnt bei ungleichen Mengen', () => {
   assert.equal(b.diff, 40);
   assert.equal(b.warn, true);
   assert.equal(b.less, 'ca');
+});
+
+test('Vergleich zurücksetzen: Frühere Gaben zählen nicht mehr, der Verbrauch bleibt', () => {
+  const list = [...base, e('x', 'kh', '2026-12-05', 40), e('x', 'kh', '2026-12-12', 40)];
+  const s = cleanSettings({ ...S, since: '2026-12-02', balanceSince: '2026-12-13' });
+  assert.equal(C.balanceFrom(s), '2026-12-13');
+  assert.equal(C.balanceFrom({ ...s, since: '2026-12-20' }), '2026-12-20');
+  assert.equal(C.balance(list, '2026-12-12', C.balanceFrom(s)), null); // auch die Gabe von heute warnt nicht gleich wieder
+  assert.equal(C.balance(list, '2026-12-14', C.balanceFrom(s)).warn, false);
+  assert.equal(C.balance([...list, e('x', 'kh', '2026-12-14', 40)], '2026-12-14', C.balanceFrom(s)).warn, true);
+  assert.deepEqual(C.consumption(list, 'kh', s), C.consumption(list, 'kh', { ...s, balanceSince: '' }));
+  assert.equal(cleanSettings({ balanceSince: 'x' }).balanceSince, '');
 });
 
 test('Zahlen und Datumsrechnung', () => {

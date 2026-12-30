@@ -266,8 +266,12 @@ export function amounts(entries, params, date, from = '') {
   return list.some((x) => x.total > 0) ? { start, list } : null;
 }
 
+/** Ab wann der Vergleich der Mengen zählt: letzter Wechsel des Systems oder Tag nach dem Zurücksetzen. */
+export const balanceFrom = (s) => (s.balanceSince > s.since ? s.balanceSince : s.since);
+
 /** Dosierte Gesamtmengen der letzten 30 Tage; `from` = nicht weiter zurück als bis zu diesem Tag. */
 export function balance(entries, date, from = '') {
+  if (from > date) return null; // zurückgesetzt, der Vergleich beginnt erst
   const first = (p) => entries.filter((e) => e.param === p || e.param === 'both').map((e) => e.date).sort()[0];
   const fk = first('kh');
   const fc = first('ca');
