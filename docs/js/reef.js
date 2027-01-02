@@ -100,18 +100,42 @@ function solve(fn, goal, lo, hi) { // fn steigt monoton
 export const conductivity = (S, T) => solve((c) => salinityFromConductivity(c, T), S, 1, 120);
 export const relativeDensity = (S) => density(S, 25) / density(0, 25); // 25 °C/25 °C, wie am Refraktometer
 
-/** Rechnet eine Salinitätsangabe in alle anderen um. kind: psu | sg | dens | cond */
+/**
+ * Skalen der Spindeln (Aräometer). at = Temperatur, für die das Glas geeicht ist, per = Dichte in kg/m³, die als 1 zählt.
+ * Ohne weitere Angabe gilt 25 °C, so nennen es Tropic Marin und Aqua Medic. Relative Dichte a/b: bei a gemessen, gegen Wasser mit b.
+ */
+const F60 = 140 / 9; // 60 °F in °C
+const scale = (unit, at, per, digits = 4) => ({ unit, at, per, digits });
+export const SPINDLES = {
+  dens: scale('g/cm³, g/ml, kg/l', 25, 1000),
+  densk: scale('kg/m³, g/l', 25, 1, 1),
+  rel25: scale('25/25 °C, 77/77 °F', 25, density(0, 25)),
+  rel20: scale('20/20 °C', 20, density(0, 20)),
+  rel60: scale('60/60 °F', F60, density(0, F60)),
+  rel204: scale('20/4 °C', 20, density(0, 4)),
+  rel254: scale('25/4 °C', 25, density(0, 4)),
+};
+export const SPINDLE_TEMP = [5, 40]; // Wassertemperatur, für die umgerechnet wird
+const GLASS = 2.5e-5; // Volumenausdehnung von Glas je °C
+/** Skala zuerst, damit sie auch in schmalen Feldern lesbar bleibt */
+export const spindleLabel = (k) => (k.startsWith('rel') ? t`Spindel ${SPINDLES[k].unit} (relative Dichte)` : t`Spindel ${SPINDLES[k].unit} (Dichte)`);
+/** Was eine Spindel in Wasser mit S PSU und T °C anzeigt */
+export const spindleReading = (k, S, T) => density(S, T) / (SPINDLES[k].per * (1 - GLASS * (T - SPINDLES[k].at)));
+
+/** Rechnet eine Salinitätsangabe in alle anderen um. kind: psu | sg | cond | Skala aus SPINDLES; T = Wassertemperatur für die Spindeln */
 export function salinity(kind, value, T) {
   const S = kind === 'psu' ? value
     : kind === 'sg' ? solve(relativeDensity, value, 0, 50)
-      : kind === 'dens' ? solve((s) => density(s, T) / 1000, value, 0, 50)
+      : SPINDLES[kind] ? solve((s) => spindleReading(kind, s, T), value, 0, 50)
         : salinityFromConductivity(value, 25);
   if (!(S >= 2 && S <= 42)) return null; // Gültigkeitsbereich der Formeln
-  return { psu: S, sg: relativeDensity(S), dens: density(S, T) / 1000, cond: conductivity(S, 25) };
+  return { psu: S, sg: relativeDensity(S), cond: conductivity(S, 25),
+    ...Object.fromEntries(Object.keys(SPINDLES).map((k) => [k, spindleReading(k, S, T)])) };
 }
 
 // --- Messgeräte -------------------------------------------------------
 // Geräte und Tests, die etwas anderes anzeigen als die Einheit der App. how = Rechenweg zum Anzeigen.
+// Spindeln (temp) brauchen dazu die Wassertemperatur, to bekommt sie als zweite Angabe.
 // Faktoren laut Hanna: Phosphor × 3,066 (HI736), Nitrit-Stickstoff × 3,29 (HI764).
 const M = (id, name, unit, to, how, limits) => ({ id, name, unit, to, how, limits });
 export const METERS = {
@@ -120,22 +144,24 @@ export const METERS = {
   no3: [M('no3n', t`Test für Nitrat-Stickstoff`, 'mg/l NO₃-N', (v) => v * 4.4268, t`× 4,427`, [0, 100])],
   kh: [M('hi755', 'Hanna HI755', 'ppm CaCO₃', (v) => v / 17.848, t`÷ 17,85`, [0, 300])],
   sal: [M('sg', t`Refraktometer, relative Dichte`, t`ohne Einheit, z. B. 1,026`, (v) => salinity('sg', v, 25)?.psu ?? NaN, t`bei 25 °C`, [1, 1.04]),
-    M('dens', t`Aräometer, Dichte`, t`g/cm³ bei 25 °C`, (v) => salinity('dens', v, 25)?.psu ?? NaN, t`bei 25 °C`, [1, 1.04]),
+    ...Object.entries(SPINDLES).map(([k, x]) => ({ ...M(k, t`Spindel ${x.unit}`, x.unit,
+      (v, T) => salinity(k, v, T)?.psu ?? NaN, '', k === 'densk' ? [1000, 1040] : [1, 1.04]), label: spindleLabel(k), temp: true })),
     M('cond', t`Leitwertmessgerät`, t`mS/cm bei 25 °C`, (v) => salinity('cond', v, 25)?.psu ?? NaN, t`bei 25 °C`, [5, 65])],
   i: [M('mg', t`Test in mg/l`, 'mg/l', (v) => v * 1000, '× 1000', [0, 1])],
 };
 export const meterFor = (p, s) => METERS[p]?.find((m) => m.id === s.meters?.[p]) ?? null;
 
-/** Abgelesenen Text in die Einheit der App umrechnen, danach gilt die Korrektur mit der Referenzlösung. */
-export function reading(p, raw, s) {
+/** Abgelesenen Text in die Einheit der App umrechnen, danach gilt die Korrektur mit der Referenzlösung. temp = Wassertemperatur für Spindeln */
+export function reading(p, raw, s, temp) {
   const meter = meterFor(p, s);
   const fits = (n) => n >= meter.limits[0] && n <= meter.limits[1];
   let shown = parseNumber(raw);
   // Auf Englisch hieße „1,026“ 1026. Manche Handytastaturen bieten aber nur das Komma an.
   if (meter && !fits(shown) && fits(parseNumber(raw, 'de'))) shown = parseNumber(raw, 'de');
   const outside = !!meter && !fits(shown);
-  const value = !meter ? shown : outside ? NaN : Number(meter.to(shown).toFixed(info(p).digits + 1));
-  return { shown, meter, value, stored: value >= 0 ? corrected(p, value, s) : NaN };
+  const needsTemp = !!meter?.temp && !outside && !(temp >= SPINDLE_TEMP[0] && temp <= SPINDLE_TEMP[1]);
+  const value = !meter ? shown : outside || needsTemp ? NaN : Number(meter.to(shown, temp).toFixed(info(p).digits + 1));
+  return { shown, meter, needsTemp, value, stored: value >= 0 ? corrected(p, value, s) : NaN };
 }
 
 /** Umrechnungen mit festem Faktor; to = von der ersten in die zweite Einheit. */

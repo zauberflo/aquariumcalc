@@ -98,7 +98,8 @@ Chlorid im Wasser. Dosiert ein System auch die übrigen Meersalze mit, gilt der 
 Oceamo (8,7 Liter Beckenwasser je Liter Duo durch Osmosewasser ersetzen).
 
 Einmalgaben mit Reinsalzen folgen aus den Molmassen, Salinität und Leitfähigkeit aus UNESCO EOS-80 und
-PSS-78. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
+PSS-78. Spindeln rechnen mit der Wassertemperatur und der Ausdehnung des Glases (0,0025 % je °C) ab ihrer Eichtemperatur,
+bei Dichte ohne Angabe 25 °C. Wasserwechsel stehen im Logbuch, gehen aber nicht in den Verbrauch ein; die App weist darauf hin.
 
 Früheres Google Sheet: Geräte, die noch damit verbunden sind, holen beim Öffnen Einträge, Einstellungen und fehlende Fotos, melden
 dort ihre Mitteilungen ab und trennen sich. Klappt das nicht, bleibt die Verbindung, und das Setup zeigt eine Karte dazu.

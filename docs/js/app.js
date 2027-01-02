@@ -877,6 +877,7 @@ function translatePage() {
 const tools = createTools({ field, segment, fmt, input, esc }, {
   settings: () => store.settings,
   last: (p) => C.measurements(store.entries, p).at(-1)?.value,
+  temp: () => knownTemp(C.today())?.value,
 });
 function calcOutput() {
   const f = $('#calc');
@@ -1054,15 +1055,35 @@ function implausible(f, p, v) {
 const refHint = () => (R.REF_KEYS.some((p) => R.refFactor(p, store.settings) !== 1)
   ? `<p class="note small">${t`Bitte den abgelesenen Wert eintragen. Die Korrektur mit der Referenzlösung rechnet die App ein.`}</p>` : '');
 
+/** Bekannte Wassertemperatur eines Tages: heute zuerst der frische Wert eines Geräts, sonst die Messung des Tages. */
+function knownTemp(date) {
+  const live = date !== C.today() ? [] : store.entries.filter((e) => e.type === 'g')
+    .map((e) => [e.data.name, G.latest(gadgetFeed(e)?.hours ?? [], Date.now()).temp])
+    .filter(([, x]) => x && Date.now() - x.at <= STALE).sort((a, b) => b[1].at - a[1].at);
+  if (live.length) return { value: live[0][1].value, from: esc(live[0][0]) };
+  const m = C.measurements(store.entries, 'temp').findLast((e) => e.date === date);
+  return m && { value: m.value, from: t`Messwert vom ${dateShort(date)}` };
+}
+/** Temperatur zum Umrechnen der Spindel: eigene Angabe, dann das Feld „Temperatur“ im selben Blatt, dann Bekanntes. */
+function spindleTemp(f) {
+  const own = f.elements.spindleTemp?.value.trim();
+  if (own) return { value: C.parseNumber(own) };
+  const typed = f.elements.temp?.value.trim();
+  if (typed) return { value: C.parseNumber(typed), from: t`deine Eingabe` };
+  return knownTemp(readDate(f));
+}
+
 /** Eingabefeld als Kachel: Einheit oder Gerät, empfohlener Bereich und letzter Wert auf einen Blick. */
 function valueTile(p) {
   const s = store.settings;
   const last = C.measurements(store.entries, p).at(-1);
   const list = R.METERS[p];
   const unit = list ? `<select class="meter${R.meterFor(p, s) ? ' set' : ''}" data-meter="${p}" aria-label="${t`Messgerät für ${nameOf(p)}`}">${options([['', R.info(p).unit],
-    ...list.map((m) => [m.id, `${m.name} (${m.unit})`])], R.meterFor(p, s)?.id ?? '')}</select>` : `<span class="muted small">${R.info(p).unit}</span>`;
+    ...list.map((m) => [m.id, m.label ?? `${m.name} (${m.unit})`])], R.meterFor(p, s)?.id ?? '')}</select>` : `<span class="muted small">${R.info(p).unit}</span>`;
   return `<div class="vtile"><label for="v-${p}">${shortName(p)}</label>${unit}
     <input id="v-${p}" name="${p}" inputmode="decimal" autocomplete="off" aria-describedby="r-${p} s-${p}">
+    ${R.meterFor(p, s)?.temp ? `<label class="sub" for="v-spindle">${t`Wassertemperatur °C`}</label>
+    <input id="v-spindle" name="spindleTemp" inputmode="decimal" autocomplete="off">` : ''}
     ${gauge(p, s)}
     <span class="small muted" id="r-${p}">${t`Empfohlen ${rangeText(p, s)}`}</span>
     <output class="small muted" id="s-${p}" data-state="${p}" data-last="${esc(last ? t`zuletzt ${val(p, last.value)}, ${ago(last.date)}` : t`noch nie gemessen`)}"></output>
@@ -1071,13 +1092,17 @@ function valueTile(p) {
 const valueTiles = (keys) => `<div class="vtiles">${keys.map(valueTile).join('')}</div>`;
 const groups = (keys, draw) => R.EXTRA_GROUPS.map(([name, all]) => [name, all.filter((p) => keys.includes(p))])
   .filter(([, have]) => have.length).map(([name, have]) => draw(name, have)).join('');
+const NEED_TEMP = t`Bitte die Wassertemperatur eingeben, ${R.SPINDLE_TEMP[0]} bis ${R.SPINDLE_TEMP[1]} °C.`;
 /** Zeigt unter jedem Feld, was gespeichert wird. */
 function showReadings() {
   const f = $('form', sheet);
+  const temp = f.elements.spindleTemp && spindleTemp(f);
+  if (temp?.from) f.elements.spindleTemp.placeholder = fmt(temp.value);
+  else if (f.elements.spindleTemp) f.elements.spindleTemp.placeholder = '';
   sheet.querySelectorAll('[data-out]').forEach((out) => {
     const p = out.dataset.out;
     const raw = f.elements[p].value.trim();
-    const { shown, meter, value, stored } = R.reading(p, raw, store.settings);
+    const { shown, meter, needsTemp, value, stored } = R.reading(p, raw, store.settings, temp?.value);
     const unit = R.info(p).unit;
     const digits = R.info(p).digits + (p === 'kh' ? 1 : 0);
     const state = $(`[data-state="${p}"]`, sheet);
@@ -1090,8 +1115,9 @@ function showReadings() {
     pin.className = `pin ${tone}`;
     if (good) pin.style.left = `${R.gauge(p, stored, store.settings).at}%`;
     if (!raw || (!meter && stored === value)) { out.textContent = ''; return; }
+    if (needsTemp) { out.textContent = NEED_TEMP; return; }
     if (!(value >= 0)) { out.textContent = t`Außerhalb des Messbereichs`; return; }
-    out.innerHTML = [meter && `${fmt(shown, 4)} ${meter.how} = <b>${fmt(value, digits)} ${unit}</b> ${R.info(p).name}`,
+    out.innerHTML = [meter && `${fmt(shown, 4)} ${meter.temp ? t`bei ${fmt(temp.value)} °C` + (temp.from ? ` (${temp.from})` : '') : meter.how} = <b>${fmt(value, digits)} ${unit}</b> ${R.info(p).name}`,
       stored !== value && `${t`mit Referenzkorrektur`} <b>${fmt(stored, digits)} ${unit}</b>`].filter(Boolean).join(', ');
   });
 }
@@ -1140,7 +1166,8 @@ function drawAdd(date, suggested = {}) {
       for (const p of ['kh', 'ca', ...R.EXTRA_KEYS]) {
         const raw = f.elements[p].value.trim();
         if (!raw) continue;
-        const { value, stored, meter } = R.reading(p, raw, store.settings);
+        const { value, stored, meter, needsTemp } = R.reading(p, raw, store.settings, spindleTemp(f)?.value);
+        if (needsTemp) { f.elements.spindleTemp.focus(); return NEED_TEMP; }
         if (meter && !(value >= 0)) return t`${R.info(p).name}: ${meter.name} zeigt Werte von ${fmt(meter.limits[0], 2)} bis ${fmt(meter.limits[1], 2)} an. Bitte Zahl und Gerät prüfen.`;
         if (!validValue(p, value)) return t`${R.info(p).name}: Das ist keine gültige Zahl.`;
         const odd = implausible(f, p, value);
@@ -2764,7 +2791,7 @@ sheet.addEventListener('change', (ev) => {
   const open = $('details', f).open;
   const top = sheet.scrollTop;
   drawAdd(readDate(f) ?? C.today());
-  for (const [name, value] of kept) if (name !== p) $('form', sheet).elements[name].value = value;
+  for (const [name, value] of kept) if (name !== p && $('form', sheet).elements[name]) $('form', sheet).elements[name].value = value;
   $('details', sheet).open = open;
   sheet.scrollTop = top;
   effect();
