@@ -87,3 +87,17 @@ test('Neue Dosis am Tag der ersten Dosis ändert die Vergangenheit nicht', () =>
   assert.equal(C.doseOn(next, 'kh', '2026-12-11'), 15);
   assert.equal(C.newDose(base, '2026-12-05', 12).length, 1);
 });
+
+test('Ergebnis einer Anpassung: nächste Messung der betroffenen Werte', () => {
+  const list = [...base, e('m', 'temp', '2026-12-01', 25), e('m', 'temp', '2026-12-11', 26), e('m', 'mg', '2026-12-01', 1300)];
+  const ids = (x) => C.outcome(x, '2026-12-01').map((r) => [r.param, r.from.value, r.to?.value]);
+  assert.deepEqual(ids(list), [['kh', 7.5, 7.3], ['ca', 420, 420]]); // gemeinsame Dosis, nicht Temperatur oder Magnesium
+  const event = (kind) => ({ ...e('n', 'doc', '2026-12-01', 50), data: { kind, text: '' } });
+  const noDose = list.filter((x) => x.type !== 'd');
+  assert.deepEqual(ids([...noDose, event('note')]), []);
+  assert.deepEqual(ids([...noDose, e('x', 'mg', '2026-12-01', 30)]), [['mg', 1300, undefined]]);
+  assert.equal(ids([...noDose, event('ww')]).length, 4);
+  // Tagesmittel eines Geräts sind keine nächste Messung
+  const auto = [...noDose, event('ww'), { ...e('m', 'temp', '2026-12-05', 27), auto: true }];
+  assert.deepEqual(ids(auto).find(([p]) => p === 'temp'), ['temp', 25, 26]);
+});

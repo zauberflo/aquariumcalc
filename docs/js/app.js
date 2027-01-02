@@ -169,8 +169,9 @@ const views = {
       const head = m === month ? '' : `<li><h3>${esc(month = m)}</h3></li>`;
       if (e.type === 'm') {
         day = e.date;
-        return `${head}<li class="measured"><span class="muted num">${dateShort(day)}</span>${dayDials(sorted.filter((x) => x.type === 'm' && x.date === day))}</li>`;
+        return `${head}<li class="measured"><span class="muted num">${dateShort(day)}</span><div>${dayDials(sorted.filter((x) => x.type === 'm' && x.date === day))}${dayChanges(sorted.filter((x) => x.date === day && CHANGES.includes(x.type)))}</div></li>`;
       }
+      if (e.date === day && CHANGES.includes(e.type)) return ''; // steht bei den Messwerten des Tages
       return `${head}<li><button data-act="edit" data-id="${esc(e.id)}"><span class="muted num">${dateShort(e.date)}</span>
         <span class="${e.param}"><i class="key ${e.param}"></i>${entryTitle(e)}</span><b>${entryValue(e)}</b></button></li>`;
     }).join('');
@@ -673,6 +674,15 @@ function changedNote(list) {
 const baseNote = (s) => (s.base ? `<p class="small">${t`${D.BASE_NAMES[s.base]} läuft mit. Die Dosis ist das, was daneben noch fehlt.`}</p>` : '');
 const systemLabel = (s) => (s.system === 'none' ? D.BASE_NAMES[s.base || 'reactor'] : s.system === 'single' ? s.khBrand : `${s.khBrand} + ${s.caBrand}`);
 const reactorBtn = `<button type="button" class="btn soft" data-act="reactor">${t`Kalkreaktor einstellen`}</button>`;
+/** Was nach der Messung angepasst wurde, mit dem Ergebnis der nächsten Messung. Gehört über den Tag zur Messung. */
+const CHANGES = ['x', 'd', 'n'];
+function dayChanges(list) {
+  if (!list.length) return '';
+  const results = C.outcome(store.entries, list[0].date).sort((a, b) => R.RANGE_KEYS.indexOf(a.param) - R.RANGE_KEYS.indexOf(b.param));
+  const next = results.filter((r) => r.to).map((r) => `<span>${shortName(r.param)} ${val(r.param, r.from.value)} → <b>${val(r.param, r.to.value)}</b> (${dateShort(r.to.date)})</span>`);
+  return `<div class="changes"><h4>${list.every((e) => e.data?.kind === 'note') ? t`Notiz` : t`Danach angepasst`}</h4>${list.map((e) => `<button type="button" data-act="edit" data-id="${esc(e.id)}"><span class="${e.param}"><i class="key ${e.param}"></i>${entryTitle(e)}</span><b>${entryValue(e)}</b></button>`).join('')}
+    ${results.length ? `<p class="small muted">${next.length ? `${t`Nächste Messung:`} ${next.join(' ')}` : t`Die nächste Messung zeigt, was es gebracht hat.`}</p>` : ''}</div>`;
+}
 
 function mainHero(list, s, day, rec) {
   if (rec) return hero(rec);
@@ -1000,15 +1010,19 @@ function toast(msg, undo) {
   toastTimer = setTimeout(hideToast, undo ? 7000 : 4000);
 }
 
-/** Speichert und bietet Rückgängig an. */
-function change(list, removeIds, msg) {
+/** Speichert und bietet Rückgängig an. `later`: erst wenn das Folgeblatt zu ist, darüber ließe sich der Knopf nicht antippen. */
+let afterSheet = null;
+sheet.addEventListener('close', () => { afterSheet?.(); afterSheet = null; });
+function change(list, removeIds, msg, later = false) {
   const own = store; // Rückgängig gilt immer für dieses Aquarium
   const before = new Map(store.entries.map((e) => [e.id, e]));
   try { store.save(list, removeIds); } catch { toast(t`Speichern fehlgeschlagen: Der Speicher des Browsers ist voll oder gesperrt.`); return false; }
   const after = new Map(store.entries.map((e) => [e.id, e]));
   const restore = [...before.values()].filter((e) => after.get(e.id) !== e);
   const added = [...after.keys()].filter((id) => !before.has(id));
-  toast(msg, () => own.save(restore, added));
+  const say = () => toast(msg, () => own.save(restore, added));
+  afterSheet = later ? say : null;
+  if (!later) say();
   return true;
 }
 
@@ -1175,7 +1189,9 @@ function drawAdd(date, suggested = {}) {
         items.push({ type: 'm', param: p, date: d, value: stored });
       }
       if (!items.length) return t`Bitte mindestens einen Messwert eingeben.`;
-      return change(items, [], t`Messung gespeichert`) ? '' : t`Nicht gespeichert.`;
+      if (!change(items, [], t`Messung gespeichert`, true)) return t`Nicht gespeichert.`;
+      openAdjust(d, t`Messung gespeichert`);
+      return '';
     }
     if (type === 'n') {
       const e = readEvent(f, d);
@@ -1199,6 +1215,66 @@ function drawAdd(date, suggested = {}) {
     const value = C.parseNumber(f.elements.ml.value);
     if (!(value > 0)) return t`Bitte eine gültige Menge eingeben.`;
     return change([{ type, param, date: d, value }], [], t`Einzelgabe gespeichert`) ? '' : t`Nicht gespeichert.`;
+  });
+}
+
+// --- Anpassung nach einer Messung ---
+/** Eigene Einträge am Tag der Messung, damit der Verbrauch sie mitrechnet. Alles ist freiwillig. */
+function openAdjust(date, done = '') {
+  const s = store.settings;
+  const list = store.entries;
+  const solution = (p) => esc(brand(p === 'both' ? 'kh' : p));
+  // Vorschläge gelten nur für jetzt, nicht für nachgetragene Tage
+  const now = date === C.today();
+  const suggest = (name, value, unit) => (now && value > 0 ? `<div class="chips"><button type="button" data-act="fill" data-name="${name}" data-v="${input(value)}">${t`Vorschlag ${fmt(value)} ${unit} übernehmen`}</button></div>` : '');
+  const extra = extraChoices(s).map(([p]) => {
+    const b = C.boost(list, p === 'both' ? 'kh' : p, s, date);
+    return [p, b?.last.date === date ? b.ml : 0];
+  });
+  const rec = C.recommend(list, s, date);
+  const pumps = (s.system === 'none' ? [] : pumpParams(s)).map((p) => {
+    const plan = p === 'both' ? rec : s.system === 'separate' ? C.plan(list, p, s, date) : null;
+    // Aus einem kurzen Abstand oder im Messfehler keine neue Dosis vorschlagen
+    const sure = plan?.changed && !plan.withinNoise && (plan.use ? [plan.use] : plan.have.map((q) => plan[q])).every((c) => c.days >= 3);
+    return [p, input(C.doseOn(list, p === 'both' ? 'kh' : p, date)), sure ? plan.dose : 0];
+  });
+  const day = list.filter((e) => e.type === 'm' && e.date === date && !e.auto);
+  const measuredNow = R.RANGE_KEYS.flatMap((p) => day.filter((e) => e.param === p)).map((e) => `${shortName(e.param)} ${val(e.param, e.value)}`).join(' · ');
+  openSheet(t`Danach etwas angepasst?`, `<div>${done ? `<p class="ok">${done}</p>` : ''}<p><b>${measuredNow}</b></p></div>
+    <p class="muted small">${t`Trag ein, was du nach dieser Messung getan hast. AquaCalc rechnet Zugaben und Pumpendosis in den Verbrauch ein.`}</p>
+    ${dateField(date)}
+    <div class="items">
+      ${item('adj-x', t`Einmal zugegeben`, extra.map(([p]) => brand(p === 'both' ? 'kh' : p)).join(', '), '', extra.map(([p, ml]) => `${stepper(solution(p), `x:${p}`, '', 5, 'ml')}<output class="calcline small" data-lift="${p}"></output>${suggest(`x:${p}`, ml, 'ml')}`).join(''))}
+      ${pumps.length ? item('adj-d', t`Pumpe umgestellt`, pumps.every(([, dose]) => dose) ? t`bisher ${pumps.map(([, dose]) => dose).join(' / ')} ml/Tag` : t`neue Tagesdosis`, '', pumps.map(([p, dose, next]) => `${stepper(p === 'both' && s.system === 'duo' ? t`Pumpendosis je Lösung` : t`Pumpendosis ${solution(p)}`, `d:${p}`, dose, 0.5, t`ml/Tag`)}${suggest(`d:${p}`, next, t`ml/Tag`)}`).join('')) : ''}
+      ${item('adj-ww', t`Wasser gewechselt`, t`Menge in Litern`, '', `${field(t`Menge`, 'liters', '', t`Liter`)}<p class="muted small">${t`Steht im Logbuch, geht aber nicht in den Verbrauch ein.`}</p>`)}
+      ${item('adj-n', t`Etwas anderes`, t`zum Beispiel Adsorber oder Futter`, '', `<label class="field"><span>${t`Notiz`}</span><textarea name="text" rows="3" maxlength="500"></textarea></label>`)}
+    </div>
+    <button class="btn">${t`Anpassung speichern`}</button><button type="button" class="btn soft" data-act="close">${t`Nichts angepasst`}</button>`, (f) => {
+    const d = readDate(f);
+    if (!d) return BAD_DATE;
+    const wrong = (name, msg) => { const i = f.elements[name]; i.closest('details').open = true; i.focus(); return msg; };
+    const items = [];
+    for (const [p] of extra) {
+      const raw = f.elements[`x:${p}`].value.trim();
+      const ml = C.parseNumber(raw);
+      if (raw && !(ml >= 0)) return wrong(`x:${p}`, t`Bitte eine gültige Menge eingeben.`);
+      if (ml > 0) items.push({ type: 'x', param: p, date: d, value: ml });
+    }
+    for (const [p, dose] of pumps) {
+      const raw = f.elements[`d:${p}`].value.trim();
+      if (!raw || raw === dose) continue; // nicht umgestellt
+      const ml = C.parseNumber(raw);
+      if (!(ml >= 0)) return wrong(`d:${p}`, t`Bitte eine gültige Menge eingeben.`);
+      items.push(...(p === 'both' ? C.newDose(list, d, ml) : C.newSingleDose(list, d, p, ml)));
+    }
+    const text = f.elements.text.value.trim();
+    const raw = f.elements.liters.value.trim();
+    const liters = C.parseNumber(raw);
+    if (raw && !(liters > 0)) return wrong('liters', t`Bitte die gewechselte Menge in Litern eingeben.`);
+    if (raw) items.push({ type: 'n', param: 'doc', date: d, value: liters, data: { kind: 'ww', text: '' } });
+    if (text) items.push({ type: 'n', param: 'doc', date: d, value: 0, data: { kind: 'note', text } });
+    if (!items.length) return t`Noch nichts eingetragen. Tippe auf eine Zeile oder auf „Nichts angepasst“.`;
+    return change(items, [], t`Anpassung gespeichert`) ? '' : FAIL;
   });
 }
 
@@ -2450,6 +2526,7 @@ function openEdit(id) {
   const unit = e.type === 'm' ? R.info(e.param).unit : e.type === 'x' ? 'ml' : t`ml/Tag`;
   const step = e.type === 'm' ? R.info(e.param).step : e.type === 'x' ? 5 : 0.5;
   openSheet(entryTitle(e), `${dateField(e.date)}${stepper(t`Wert`, 'value', input(e.value), step, unit)}${saveBtn}
+    ${e.type === 'm' ? `<button type="button" class="btn soft" data-act="adjust" data-date="${e.date}">${t`Anpassung eintragen`}</button>` : ''}
     ${deleteBtn(id, t`Eintrag löschen`)}`, (f) => {
     const date = readDate(f);
     if (!date) return t`Bitte ein gültiges Datum bis heute wählen.`;
@@ -2635,6 +2712,8 @@ const actions = {
     i.value = input(Math.max(0, Number(((Number.isNaN(cur) ? start : cur) + n).toFixed(3))));
     effect();
   },
+  fill: (d) => { $('form', sheet).elements[d.name].value = d.v; effect(); },
+  adjust: (d) => openAdjust(d.date),
   edit: (d) => openEdit(d.id),
   delete: (d) => { sheet.close(); change([], [d.id], t`Eintrag gelöscht`); },
   close: () => sheet.close(),
@@ -2735,17 +2814,19 @@ const actions = {
   reset: () => openSheet(t`Alles löschen?`, `<p>${tanks.list.length > 1 ? t`Alle ${tanks.list.length} Aquarien mit Einträgen, Fotos, Einstellungen und Verbindungen werden von diesem Gerät entfernt.` : t`Einträge, Fotos, Einstellungen und Verbindung werden von diesem Gerät entfernt.`} ${t`Das lässt sich nicht rückgängig machen.`}${account.signedIn ? ` ${t`Dein Profil bleibt mit allen gesicherten Aquarien bestehen, du wirst hier nur abgemeldet.`}` : ''}</p>
     <button type="button" class="btn soft" data-act="backup">${t`Vorher sichern`}</button><button class="btn danger">${t`Endgültig löschen`}</button>`, () => { tanks.list.forEach((t) => forgetRemind(t.store)); Push.disable(); account.signOut(); tanks.clear(); showTank(); photos.clear().catch(() => toast(t`Die Fotos ließen sich nicht löschen.`)).finally(render); go('today'); }),
 };
+const lifts = (q, ml) => `${DOSED[q].name} ${t`um etwa`} ${fmt(ml / C.mlPerUnit(q, store.settings), q === 'kh' ? 2 : 1)} ${DOSED[q].unit}`;
+const lifted = (p, ml) => (p === 'both' ? `${lifts('kh', ml)}, ${lifts('ca', ml)}` : lifts(p, ml));
 function effect() {
   showReadings();
   reactorOutput();
+  sheet.querySelectorAll('[data-lift]').forEach((out) => {
+    const ml = C.parseNumber($('form', sheet).elements[`x:${out.dataset.lift}`].value);
+    out.textContent = ml > 0 ? t`Hebt ${lifted(out.dataset.lift, ml)}.` : '';
+  });
   const out = $('#effect', sheet);
   if (!out) return;
-  const both = addState.param === 'both';
-  const p = both ? 'kh' : addState.param;
   const ml = C.parseNumber($('form', sheet).elements.ml.value);
-  const lifts = (q) => `${DOSED[q].name} ${t`um etwa`} ${fmt(ml / C.mlPerUnit(q, store.settings), q === 'kh' ? 2 : 1)} ${DOSED[q].unit}`;
-  const lifted = both ? `${lifts('kh')}, ${lifts('ca')}` : lifts(p);
-  out.textContent = ml > 0 ? t`Hebt ${lifted}. Zählt als nach der Messung des Tages gegeben.`
+  out.textContent = ml > 0 ? t`Hebt ${lifted(addState.param, ml)}. Zählt als nach der Messung des Tages gegeben.`
     : t`Zählt als nach der Messung des Tages gegeben.`;
 }
 

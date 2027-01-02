@@ -6,6 +6,7 @@ lässt sich auf dem Homescreen installieren und funktioniert offline.
 **[App öffnen](https://zauberflo.github.io/aquariumcalc/docs/)** · [Mit Beispieldaten ansehen](https://zauberflo.github.io/aquariumcalc/docs/?demo)
 
 - **Dosierung:** berechnet aus den Messungen den Verbrauch und die Tagesdosis. Je Aquarium wählbar: gleiche Mengen (z. B. Oceamo Duo), jede Lösung einzeln mit Magnesium (z. B. Balling Light), eine Lösung für alles (z. B. All-For-Reef), dazu oder allein Kalkreaktor oder Kalkwasser. Zeigt auch, wie stark die Dosierung die Salinität hebt und wie viel Beckenwasser dafür gegen Osmosewasser zu tauschen ist.
+- **Anpassungen:** nach jeder Messung auf Wunsch gleich festhalten, was du geändert hast. Das Logbuch zeigt Messwert, Anpassung und die nächste Messung zusammen.
 - **Wasserwerte:** Verlauf von KH, Calcium, Magnesium, Nitrat, Phosphat, Salinität, Temperatur und pH.
 - **ICP-Analysen:** Laborberichte als PDF, CSV oder Text einlesen und Element für Element vergleichen.
 - **Rechner:** Werte anheben, Salz und Wasserwechsel, Nährstoffe, Einheiten.

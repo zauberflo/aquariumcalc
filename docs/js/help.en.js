@@ -26,6 +26,13 @@ export const HELP_EN = {
   'Seite „Heute“ anordnen': 'Arrange “Today”',
 
   'Messen und dosieren': 'Testing and dosing',
+  'Ich habe nach dem Messen etwas geändert': 'I changed something after testing',
+  'Speichere zuerst deine Messung. Danach fragt AquaCalc, ob du etwas angepasst hast.': 'Save your test first. AquaCalc then asks whether you adjusted anything.',
+  'Tippe auf das, was du getan hast, zum Beispiel „Einmal zugegeben“ oder „Pumpe umgestellt“, und trag die Menge ein.': 'Tap what you did, for example “Dosed once” or “Changed the pump”, and enter the amount.',
+  'Tippe auf „Anpassung speichern“. Hast du nichts geändert, tippe auf „Nichts angepasst“.': 'Tap “Save adjustment”. If you changed nothing, tap “Nothing adjusted”.',
+  'Erst später etwas getan? Öffne „Verlauf“, tippe auf „Logbuch“, dann auf den Messwert und auf „Anpassung eintragen“.': 'Did something later? Open “History”, tap “Logbook”, then the test value and “Add adjustment”.',
+  'Nach der nächsten Messung steht im Logbuch bei der Anpassung, wie sich der Wert verändert hat.': 'After your next test, the logbook shows next to the adjustment how the value changed.',
+  'Der gemessene Wert bleibt, wie er ist. Einen Wasserwechsel rechnet AquaCalc nicht in den Verbrauch ein.': 'The tested value stays as it is. AquaCalc doesn’t include a water change in the consumption.',
   'Ich habe gemessen': 'I’ve tested my water',
   'Tippe auf das Plus {plus}.': 'Tap the plus {plus}.',
   'Trag deine Werte ein. Was du nicht gemessen hast, lässt du leer.': 'Enter your values. Leave anything you didn’t test empty.',
