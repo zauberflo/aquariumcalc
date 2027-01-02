@@ -30,6 +30,7 @@ export const HELP_EN = {
   'Tippe auf das Plus {plus}.': 'Tap the plus {plus}.',
   'Trag deine Werte ein. Was du nicht gemessen hast, lässt du leer.': 'Enter your values. Leave anything you didn’t test empty.',
   'Zeigt dein Messgerät eine andere Einheit? Tippe neben dem Namen auf die Einheit und wähle dein Gerät. AquaCalc rechnet dann um.': 'Does your meter show a different unit? Tap the unit next to the name and choose your meter. AquaCalc then converts it.',
+  'Misst du die Salinität mit einer Spindel? Wähle neben „Salinität“ die Skala, die auf der Spindel steht. AquaCalc rechnet mit der aktuellen Wassertemperatur in PSU um. Ist keine bekannt, trägst du sie darunter ein.': 'Do you measure salinity with a hydrometer? Next to “Salinity”, choose the scale printed on it. AquaCalc converts to PSU using the current water temperature. If none is known, enter it below.',
   'Fehlt ein Wert? Weiter unten stehen unter „Weitere Werte“ alle anderen.': 'Something missing? All the others are further down under “More parameters”.',
   'Tippe auf „Speichern“.': 'Tap “Save”.',
   'Miss KH möglichst immer zur gleichen Tageszeit, denn sie schwankt über den Tag.': 'Try to test KH at the same time of day, because it changes over the day.',

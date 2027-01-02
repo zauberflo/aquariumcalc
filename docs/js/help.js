@@ -48,6 +48,7 @@ export const TOPICS = [
         t`Tippe auf das Plus {plus}.`,
         t`Trag deine Werte ein. Was du nicht gemessen hast, lässt du leer.`,
         t`Zeigt dein Messgerät eine andere Einheit? Tippe neben dem Namen auf die Einheit und wähle dein Gerät. AquaCalc rechnet dann um.`,
+        t`Misst du die Salinität mit einer Spindel? Wähle neben „Salinität“ die Skala, die auf der Spindel steht. AquaCalc rechnet mit der aktuellen Wassertemperatur in PSU um. Ist keine bekannt, trägst du sie darunter ein.`,
         t`Fehlt ein Wert? Weiter unten stehen unter „Weitere Werte“ alle anderen.`,
         t`Tippe auf „Speichern“.`,
       ],

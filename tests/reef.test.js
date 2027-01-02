@@ -22,6 +22,22 @@ test('Umrechnung hin und zurück', () => {
   assert.equal(R.salinity('dens', 35, 25), null);
 });
 
+test('Spindel: Dichte und Wassertemperatur ergeben PSU', () => {
+  // 35 PSU bei der Eichtemperatur: Tabellenwerte der Dichte (1023,34 / 1024,76 / 1025,85 kg/m³) durch die des Bezugswassers
+  for (const [k, T, v] of [['dens', 25, 1.0233], ['rel25', 25, 1.0264], ['rel254', 25, 1.0234], ['rel20', 20, 1.0266], ['rel204', 20, 1.0248], ['rel60', 15.56, 1.0269]]) {
+    near(R.spindleReading(k, 35, T), v, 6e-5);
+  }
+  near(R.spindleReading('densk', 35, 25), 1023.34, 0.01);
+  for (const k of Object.keys(R.SPINDLES)) for (const T of [15, 20, 28]) near(R.salinity(k, R.salinity('psu', 35, T)[k], T).psu, 35, 1e-3);
+  const s = { ...DEFAULTS, meters: { sal: 'dens' } };
+  const at = (T) => R.reading('sal', '1,0233', s, T);
+  near(at(25).stored, 35, 0.1);
+  assert.ok(at(27).stored > at(25).stored + 0.6); // wärmeres Wasser ist leichter, die Spindel sinkt tiefer
+  for (const T of [undefined, NaN, 80]) { assert.equal(at(T).needsTemp, true); assert.ok(Number.isNaN(at(T).stored)); }
+  assert.equal(R.reading('sal', '35', s, undefined).needsTemp, false); // falsche Skala statt fehlender Temperatur
+  near(R.reading('sal', '1023,3', { ...s, meters: { sal: 'densk' } }, 25).stored, 35, 0.1);
+});
+
 test('Reinsalze: Gramm aus den Molmassen', () => {
   near(R.raise('kh', 'nahco3', 7, 8, 100).grams, 3.0, 0.01);
   near(R.raise('ca', 'cacl2', 400, 410, 100).grams, 3.668, 0.01);

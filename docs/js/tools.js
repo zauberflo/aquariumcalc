@@ -5,7 +5,7 @@ import { t } from './i18n.js';
 
 export const TOOLS = [['raise', t`Anheben`], ['salt', t`Salz`], ['nutrient', t`Nährstoffe`], ['units', t`Einheiten`]];
 
-/** ui: { field, segment, fmt, input, esc } aus app.js; ctx: { settings, last(param) } */
+/** ui: { field, segment, fmt, input, esc } aus app.js; ctx: { settings, last(param), temp() = aktuelle Wassertemperatur } */
 export function createTools(ui, ctx) {
   const { field, segment, fmt, input, esc } = ui;
   const st = { tool: 'raise', raise: 'kh', salt: 'change', nutrient: 'no3', units: 'psu' };
@@ -54,13 +54,14 @@ export function createTools(ui, ctx) {
     },
     units() {
       const u = st.units;
-      const sal = { psu: ['PSU', '35'], sg: [t`relative Dichte 25 °C/25 °C`, fmt(1.0264, 4)], dens: ['g/ml', fmt(1.0233, 4)], cond: [t`mS/cm bei 25 °C`, '53'] }[u];
-      const options = [['psu', t`Salinität (PSU)`], ['sg', t`Relative Dichte (Refraktometer)`], ['dens', t`Dichte (Spindel)`], ['cond', t`Leitfähigkeit`],
+      const sal = { psu: ['PSU', '35'], sg: [t`relative Dichte 25 °C/25 °C`, fmt(1.0264, 4)], cond: [t`mS/cm bei 25 °C`, '53'],
+        ...Object.fromEntries(Object.entries(R.SPINDLES).map(([k, x]) => [k, [x.unit, fmt(R.spindleReading(k, 35, 25), x.digits)]])) }[u];
+      const options = [['psu', t`Salinität (PSU)`], ['sg', t`Relative Dichte (Refraktometer)`], ...Object.keys(R.SPINDLES).map((k) => [k, R.spindleLabel(k)]), ['cond', t`Leitfähigkeit`],
         ...Object.entries(R.UNITS).map(([k, v]) => [k, `${v.name} (${v.from})`])];
       return `<h2>${t`Einheiten umrechnen`}</h2><label class="field"><span>${t`Ausgangswert`}</span><select name="unit" data-toolunit>${options
         .map(([v, l]) => `<option value="${v}"${v === u ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         ${field(t`Wert`, 'value', sal ? sal[1] : '', sal ? sal[0] : R.UNITS[u].from)}
-        ${sal ? field(t`Wassertemperatur`, 'temp', '25', t`°C, nur für die Dichte`) : ''}`;
+        ${sal ? field(t`Wassertemperatur`, 'temp', plain(ctx.temp()), t`°C, nur für die Spindel`) : ''}`;
     },
   };
 
@@ -138,15 +139,20 @@ export function createTools(ui, ctx) {
       const u = st.units;
       if (Number.isNaN(value)) return `<p class="muted">${t`Bitte einen Wert eingeben.`}</p>`;
       let rows;
+      let spindles = [];
       if (R.UNITS[u]) rows = R.UNITS[u].out.map(([l, fn, d]) => [l, fmt(fn(value), d)]);
       else {
-        const r = temp >= 0 && temp <= 40 ? R.salinity(u, value, temp) : null;
+        const warm = temp >= R.SPINDLE_TEMP[0] && temp <= R.SPINDLE_TEMP[1];
+        if (R.SPINDLES[u] && !warm) return `<p class="muted">${t`Bitte die Wassertemperatur eingeben, ${R.SPINDLE_TEMP[0]} bis ${R.SPINDLE_TEMP[1]} °C.`}</p>`;
+        const r = R.salinity(u, value, temp);
         if (!r) return `<p class="muted">${t`Der Wert liegt außerhalb des üblichen Bereichs für Meerwasser. Bitte Einheit und Zahl prüfen.`}</p>`;
         rows = [['psu', t`Salinität`, `${fmt(r.psu)} PSU`], ['sg', t`Relative Dichte 25 °C/25 °C`, fmt(r.sg, 4)],
-          ['dens', t`Dichte bei ${fmt(temp)} °C`, `${fmt(r.dens, 4)} g/ml`], ['cond', t`Leitfähigkeit bei 25 °C`, `${fmt(r.cond)} mS/cm`]]
+          ['cond', t`Leitfähigkeit bei 25 °C`, `${fmt(r.cond)} mS/cm`]]
           .filter(([k]) => k !== u).map(([, l, v]) => [l, v]);
+        if (warm) spindles = Object.entries(R.SPINDLES).filter(([k]) => k !== u).map(([k, x]) => [x.unit, fmt(r[k], x.digits)]);
       }
-      return `<h2>${t`Ergebnis`}</h2><table class="calc">${rows.map(([l, v]) => `<tr><td>${l}</td><td><b>${v}</b></td></tr>`).join('')}</table>`;
+      const table = (list) => `<table class="calc">${list.map(([l, v]) => `<tr><td>${l}</td><td><b>${v}</b></td></tr>`).join('')}</table>`;
+      return `<h2>${t`Ergebnis`}</h2>${table(rows)}${spindles.length ? `<h3>${t`So zeigen es Spindeln bei ${fmt(temp)} °C`}</h3>${table(spindles)}` : ''}`;
     },
   };
 
@@ -158,7 +164,7 @@ export function createTools(ui, ctx) {
       const v = {};
       for (const el of form.elements) if (el.name) v[el.name] = el.tagName === 'SELECT' ? el.value : C.parseNumber(el.value);
       // „1,026“ als Dichte: siehe reading() in reef.js
-      if (st.tool === 'units' && ['sg', 'dens'].includes(st.units) && v.value > 100) v.value = C.parseNumber(form.elements.value.value, 'de');
+      if (st.tool === 'units' && (st.units === 'sg' || (R.SPINDLES[st.units] && st.units !== 'densk')) && v.value > 100) v.value = C.parseNumber(form.elements.value.value, 'de');
       return results[st.tool](v);
     },
     setTool(t) { st.tool = t; },
