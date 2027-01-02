@@ -54,6 +54,16 @@ export const TOPICS = [
       ],
       note: t`Miss KH möglichst immer zur gleichen Tageszeit, denn sie schwankt über den Tag.`,
       go: [t`Messung eintragen`, { act: 'add' }] },
+    { key: 'anpassen', title: t`Ich habe nach dem Messen etwas geändert`,
+      steps: [
+        t`Speichere zuerst deine Messung. Danach fragt AquaCalc, ob du etwas angepasst hast.`,
+        t`Tippe auf das, was du getan hast, zum Beispiel „Einmal zugegeben“ oder „Pumpe umgestellt“, und trag die Menge ein.`,
+        t`Tippe auf „Anpassung speichern“. Hast du nichts geändert, tippe auf „Nichts angepasst“.`,
+        t`Erst später etwas getan? Öffne „Verlauf“, tippe auf „Logbuch“, dann auf den Messwert und auf „Anpassung eintragen“.`,
+        t`Nach der nächsten Messung steht im Logbuch bei der Anpassung, wie sich der Wert verändert hat.`,
+      ],
+      note: t`Der gemessene Wert bleibt, wie er ist. Einen Wasserwechsel rechnet AquaCalc nicht in den Verbrauch ein.`,
+      go: [t`Zum Logbuch`, show('history', 'log')] },
     { key: 'dosis', title: t`Wie viel soll ich dosieren?`,
       steps: [
         t`Öffne „Heute“. Ganz oben auf der blauen Karte steht deine Tagesdosis.`,

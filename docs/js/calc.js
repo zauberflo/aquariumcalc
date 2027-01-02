@@ -53,6 +53,17 @@ export const measurements = (entries, param) =>
 export const extras = (entries, param) =>
   entries.filter((e) => e.type === 'x' && covers(e, param)).sort(byDate);
 
+/**
+ * Was die Anpassungen eines Tages gebracht haben: je betroffenem Messwert dieses Tages die nächste eigene Messung.
+ * Ein Wasserwechsel betrifft alle Werte, eine Umstellung des Reaktors KH und Ca, eine Notiz keinen.
+ */
+export function outcome(entries, date) {
+  const acts = entries.filter((e) => e.date === date && (e.type === 'x' || e.type === 'd' || (e.type === 'n' && e.data.kind !== 'note')));
+  const hit = (p) => acts.some((a) => (a.type === 'n' ? a.data.kind === 'ww' || PARAMS[p] : DOSED[p] && covers(a, p)));
+  return entries.filter((e) => e.type === 'm' && e.date === date && !e.auto && hit(e.param))
+    .map((from) => ({ param: from.param, from, to: measurements(entries, from.param).find((e) => e.date > date && !e.auto) ?? null }));
+}
+
 /** ml Lösung für +1 Einheit (1 dKH bzw. 1 mg/l) im ganzen Becken. */
 export function mlPerUnit(param, s) {
   // KH-Faktor: ml für +1 dKH / 100 L.  Ca- und Mg-Faktor: ml für +10 mg/l / 100 L.

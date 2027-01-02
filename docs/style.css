@@ -102,6 +102,9 @@ span.good, output.good { color: var(--good); font-weight: 600; } span.crit, outp
 .swatch.good { background: var(--z); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .measured { border-top: 1px solid var(--line); padding: 10px 0; display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; align-items: start; }
+.measured > div { min-width: 0; }
+.changes { margin-top: 12px; } .changes h4 { margin: 0; font-size: .8125rem; font-weight: 600; color: var(--muted); } .changes p span { white-space: nowrap; margin-right: 8px; }
+.log .changes button { grid-template-columns: 1fr auto; min-height: 44px; } .log .changes h4 + button { border-top: 0; } .changes button > span { min-width: 0; overflow-wrap: anywhere; }
 :lang(en) > body .measured { grid-template-columns: 4em 1fr; }
 .dials.day { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 10px 6px; }
 .log .dials.day button { min-height: 0; border: 0; padding: 0; grid-template-columns: 1fr; gap: 0; text-align: center; }
