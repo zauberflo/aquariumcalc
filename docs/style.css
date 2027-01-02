@@ -325,7 +325,7 @@ dialog h2 { font-size: 1.25rem; }
 .vtile > :not(label, label + *) { grid-column: 1 / -1; }
 .vtile label { font-weight: 600; min-height: 40px; display: flex; align-items: center; } .vtile label + * { justify-self: end; max-width: 100%; }
 .vtile input { width: 100%; min-width: 0; min-height: 48px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--surface); padding: 0 12px; font-size: 1.25rem; font-weight: 650; }
-.vtile label.sub { grid-column: 1 / -1; min-height: 32px; font-size: .9rem; } .vtile label.sub + * { grid-column: 1 / -1; justify-self: stretch; }
+.vtile label.sub { grid-column: 1 / -1; min-height: 32px; font-size: .82rem; white-space: nowrap; } .vtile label.sub + * { grid-column: 1 / -1; justify-self: stretch; }
 .vtile .meter.set { grid-column: 1 / -1; justify-self: stretch; margin-top: -8px; }
 .vtile .gauge { margin: 8px 0 4px; }
 .meter { min-height: 40px; border: 0; background: none; padding: 0; font-size: 1rem; color: var(--accent); text-overflow: ellipsis; }
