@@ -64,6 +64,21 @@ export function outcome(entries, date) {
     .map((from) => ({ param: from.param, from, to: measurements(entries, from.param).find((e) => e.date > date && !e.auto) ?? null }));
 }
 
+// Tausch gegen Osmosewasser verdünnt alles im Becken um den getauschten Anteil. Gilt wie Einzelgaben als nach der Messung des Tages.
+const swaps = (entries) => entries.filter((e) => e.type === 'n' && e.data?.kind === 'ww' && e.data.water === 'ro');
+const share = (e, s) => (s.volume > 0 ? Math.min(1, e.value / s.volume) : 0);
+/** Was nach diesen Tauschen vom Gehalt übrig ist, 1 = alles. */
+const kept = (list, s) => list.reduce((k, e) => k * (1 - share(e, s)), 1);
+
+/** Rechnerischer Wert an einem Tag nach dem Tausch gegen Osmosewasser seit der letzten Messung; null ohne Tausch oder Messung. */
+export function diluted(entries, param, s, date) {
+  const from = measurements(entries, param).findLast((e) => e.date <= date);
+  if (!from) return null;
+  // Das Tagesmittel eines Geräts enthält den Tausch des Tages schon
+  const list = swaps(entries).filter((e) => (from.auto ? e.date > from.date : e.date >= from.date) && e.date <= date);
+  return list.length ? { from, value: from.value * kept(list, s) } : null;
+}
+
 /** ml Lösung für +1 Einheit (1 dKH bzw. 1 mg/l) im ganzen Becken. */
 export function mlPerUnit(param, s) {
   // KH-Faktor: ml für +1 dKH / 100 L.  Ca- und Mg-Faktor: ml für +10 mg/l / 100 L.
@@ -122,7 +137,7 @@ export const since = (entries, s) => entries.filter((e) => e.type === 'n' && e.d
 
 /**
  * Verbrauch aus den letzten zwei Messtagen, bei Magnesium über bis zu MG_DAYS Tage.
- *   Verbrauch (ml) = Pumpe + Einzelgaben − Wertänderung × ml pro Einheit
+ *   Verbrauch (ml) = Pumpe + Einzelgaben − (Wertänderung + Verdünnung durch Osmosewasser) × ml pro Einheit
  * Pumpe: Starttag bis Tag vor dem Endtag. Einzelgaben: ab Starttag bis vor dem Endtag.
  */
 export function consumption(entries, param, s) {
@@ -140,9 +155,11 @@ export function consumption(entries, param, s) {
   const extra = sum(extras(entries, param).filter((e) => e.date >= prev.date && e.date < last.date));
   const pump = pumped(entries, param, prev.date, last.date);
   const change = last.value - prev.value;
-  const total = pump + extra - change * mpe;
+  // Was der Tausch gegen Osmosewasser entfernt hat, haben die Tiere nicht verbraucht
+  const loss = prev.value * (1 - kept(swaps(entries).filter((e) => e.date >= prev.date && e.date < last.date), s));
+  const total = pump + extra - (change + loss) * mpe;
   return {
-    prev, last, days, mpe, extra, pump, change, total,
+    prev, last, days, mpe, extra, pump, change, loss, total,
     need: Math.max(0, total / days),
     negative: total < 0,
     err: (DOSED[param].tol * mpe) / days, // ml/Tag bei typischem Messfehler
@@ -160,7 +177,8 @@ export function boost(entries, param, s, date) {
   const { maxStep, unit } = DOSED[param];
   const given = extras(entries, param);
   const pending = sum(given.filter((e) => e.date >= last.date));
-  const now = last.value + pending / mpe;
+  const keep = kept(swaps(entries).filter((e) => e.date >= last.date), s);
+  const now = last.value * keep + pending / mpe;
   const target = s[`${param}Target`];
   const missing = target - now;
   // Was heute schon gegeben wurde, zählt aufs Tageslimit.
@@ -168,7 +186,7 @@ export function boost(entries, param, s, date) {
   const step = Math.max(0, Math.min(missing, left));
   const ml = round1(step * mpe);
   return {
-    last, now, pending, target, missing, ml, maxStep, unit,
+    last, now, pending, diluted: keep < 1, target, missing, ml, maxStep, unit,
     limited: missing > left + 1e-9,
     dayLimitReached: missing > 1e-9 && left < 1e-9,
     daysNeeded: missing > 0 ? Math.ceil(missing / maxStep - 1e-9) : 0,

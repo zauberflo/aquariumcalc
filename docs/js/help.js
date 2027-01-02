@@ -62,7 +62,7 @@ export const TOPICS = [
         t`Erst später etwas getan? Öffne „Verlauf“, tippe auf „Logbuch“, dann auf den Messwert und auf „Anpassung eintragen“.`,
         t`Nach der nächsten Messung steht im Logbuch bei der Anpassung, wie sich der Wert verändert hat.`,
       ],
-      note: t`Der gemessene Wert bleibt, wie er ist. Einen Wasserwechsel rechnet AquaCalc nicht in den Verbrauch ein.`,
+      note: t`Der gemessene Wert bleibt, wie er ist. Einen Wasserwechsel mit Salzwasser rechnet AquaCalc nicht in den Verbrauch ein, einen Tausch gegen Osmosewasser schon.`,
       go: [t`Zum Logbuch`, show('history', 'log')] },
     { key: 'dosis', title: t`Wie viel soll ich dosieren?`,
       steps: [
@@ -116,6 +116,7 @@ export const TOPICS = [
         t`Die meisten Lösungen für KH und Calcium lassen Salz im Becken zurück. Es sammelt sich langsam an.`,
         t`Öffne „Heute“ und tippe ganz unten auf „Salinität durch Dosierung“.`,
         t`Dort steht, wie viel Beckenwasser du pro Woche gegen Osmosewasser tauschen sollst.`,
+        t`Hast du getauscht? Tippe auf das Plus {plus} und dann auf „Ereignis“. Trag die Liter ein und wähle bei „Ersetzt durch“ „Osmosewasser“. AquaCalc zeigt dir dann die errechnete Salinität.`,
         t`Miss die Salinität danach nach und trag sie über das Plus {plus} ein.`,
       ],
       note: t`Die Zeile erscheint, sobald eine Pumpendosis eingetragen ist. Bei Komplettlösungen wie All-For-Reef fehlt sie, weil dort kaum Salz übrig bleibt.`,

@@ -101,3 +101,20 @@ test('Ergebnis einer Anpassung: nächste Messung der betroffenen Werte', () => {
   const auto = [...noDose, event('ww'), { ...e('m', 'temp', '2026-12-05', 27), auto: true }];
   assert.deepEqual(ids(auto).find(([p]) => p === 'temp'), ['temp', 25, 26]);
 });
+
+test('Tausch gegen Osmosewasser: Salinität rechnerisch, Verbrauch ohne Verdünnung', () => {
+  const swap = (date, liters, water = 'ro') => ({ ...e('n', 'doc', date, liters), data: { kind: 'ww', text: '', water } });
+  const sal = e('m', 'sal', '2026-12-05', 36);
+  const s = { ...S, volume: 572 };
+  const x = C.diluted([sal, swap('2026-12-05', 16)], 'sal', s, '2026-12-05');
+  assert.equal(C.round1(x.value), 35);
+  assert.equal(x.from, sal);
+  assert.equal(C.diluted([sal, swap('2026-12-05', 16, '')], 'sal', s, '2026-12-05'), null); // Salzwasser
+  assert.equal(C.diluted([sal, swap('2026-12-04', 16)], 'sal', s, '2026-12-05'), null); // vor der Messung
+  assert.equal(C.diluted([{ ...sal, auto: true }, swap('2026-12-05', 16)], 'sal', s, '2026-12-05'), null);
+  // 10 l von 500 l: KH sinkt um 2 % von 7,5 = 0,15 dKH = 7,5 ml, die kein Verbrauch sind
+  const r = C.consumption([...base, swap('2026-12-03', 10)], 'kh', S);
+  assert.ok(Math.abs(r.total - (110 - 7.5)) < 1e-9);
+  const b = C.boost([...base, swap('2026-12-11', 10)], 'kh', S, '2026-12-11');
+  assert.ok(Math.abs(b.now - 7.3 * 0.98) < 1e-9);
+});
