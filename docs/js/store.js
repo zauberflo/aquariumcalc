@@ -31,7 +31,7 @@ export const DEFAULTS = {
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
 
 // Einträge mit Text (param ist immer 'doc'):
-//   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'set'|'note', text}}, 'set' = Reaktor oder Kalkwasser umgestellt
+//   n = Ereignis  {date, value: Liter beim Wasserwechsel, data:{kind:'ww'|'set'|'note', text}}, 'set' = Reaktor oder Kalkwasser umgestellt; water:'ro' = gegen Osmosewasser getauscht
 //   a = Tier      {date: eingesetzt am, value: Anzahl, data:{name, art, group, note, gone}}, art = Kennung im Artenkatalog
 //   r = Aufgabe   {date: nächster Termin, value: Abstand in Tagen, data:{text}}
 //   i = ICP       {date: Probenahme, value: Zahl der Werte, data:{lab, values}}, Einheiten siehe icp.js
@@ -41,7 +41,7 @@ const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const GROUPS = { fish: t`Fische`, coral: t`Korallen`, other: t`Wirbellose und andere` };
 const DOCS = {
-  n: (d) => ({ kind: ['ww', 'set'].includes(d.kind) ? d.kind : 'note', text: text(d.text, 500) }),
+  n: (d) => ({ kind: ['ww', 'set'].includes(d.kind) ? d.kind : 'note', text: text(d.text, 500), ...(d.kind === 'ww' && d.water === 'ro' && { water: 'ro' }) }),
   a: (d) => ({ name: text(d.name, 80), art: text(d.art, 60), group: d.group in GROUPS ? d.group : 'other', note: text(d.note, 500), gone: isIsoDate(d.gone) ? d.gone : '' }),
   r: (d) => ({ text: text(d.text, 80) }),
   i: (d) => ({ lab: text(d.lab, 60), values: Object.fromEntries(ICP_KEYS.filter((k) => num(d.values?.[k])).map((k) => [k, d.values[k]])) }),

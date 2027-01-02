@@ -396,6 +396,11 @@ function dial(p, value, s, target) {
   return `<span class="dial"><svg viewBox="0 0 100 100" aria-hidden="true">${g.zones.map(arc).join('')}${wish === null ? '' : `<path class="wish" d="M${point(wish, 30)}L${point(wish, 37)}"/>`}
     <circle class="${LEVELS[R.level(p, value, s)]}" cx="${x}" cy="${y}" r="6.5"/></svg><b>${val(p, value)}</b><small>${R.info(p).unit}</small></span>`;
 }
+/** Errechnete Salinität nach einem Tausch gegen Osmosewasser. Ist keine Messung, deshalb nur als Zusatz. */
+function saltNow(p, list, s) {
+  const x = p === 'sal' && C.diluted(list, p, s, C.today());
+  return x ? `<span class="small">${t`rechnerisch jetzt ${val(p, x.value)}`}</span>` : '';
+}
 /** Alle gemessenen Werte nebeneinander, jeder mit seinem empfohlenen Bereich. */
 function valuesCard(list, s) {
   const rows = ['kh', 'ca', ...R.EXTRA_KEYS.filter((p) => s.active.includes(p))].map((p) => [p, C.measurements(list, p).at(-1)]).filter(([, m]) => m);
@@ -404,7 +409,7 @@ function valuesCard(list, s) {
   const wish = (p) => (p === 'mg' && !(s.mgFactor > 0) ? 0 : s[TARGETS[p]]);
   return `<section class="card stack wide"><div class="row"><h2>${t`Messwerte`}</h2><span class="small ${off ? 'off' : 'ok'}">${off ? t`${off} von ${rows.length} außerhalb` : t`alle im Bereich`}</span></div>
     <ul class="dials">${rows.map(([p, m]) => `<li><button type="button" data-act="trend" data-param="${p}">${dial(p, m.value, s, wish(p))}
-      <span class="gname">${shortName(p)}</span><span class="small ${LEVELS[R.level(p, m.value, s)]}">${rateText(p, m.value, s)}</span>
+      <span class="gname">${shortName(p)}</span><span class="small ${LEVELS[R.level(p, m.value, s)]}">${rateText(p, m.value, s)}</span>${saltNow(p, list, s)}
       <span class="small muted"><span class="sr">${t`empfohlener Bereich`} </span>${rangeText(p, s)}</span><span class="small muted">${ago(m.date)}</span></button></li>`).join('')}</ul>
     <p class="muted small"><i class="swatch good"></i>${t`empfohlener Bereich`} <i class="wishkey"></i>${t`dein Wunschwert`}</p></section>`;
 }
@@ -680,7 +685,9 @@ function dayChanges(list) {
   if (!list.length) return '';
   const results = C.outcome(store.entries, list[0].date).sort((a, b) => R.RANGE_KEYS.indexOf(a.param) - R.RANGE_KEYS.indexOf(b.param));
   const next = results.filter((r) => r.to).map((r) => `<span>${shortName(r.param)} ${val(r.param, r.from.value)} → <b>${val(r.param, r.to.value)}</b> (${dateShort(r.to.date)})</span>`);
+  const swap = list.some((e) => e.data?.water === 'ro') && C.diluted(store.entries, 'sal', store.settings, list[0].date);
   return `<div class="changes"><h4>${list.every((e) => e.data?.kind === 'note') ? t`Notiz` : t`Danach angepasst`}</h4>${list.map((e) => `<button type="button" data-act="edit" data-id="${esc(e.id)}"><span class="${e.param}"><i class="key ${e.param}"></i>${entryTitle(e)}</span><b>${entryValue(e)}</b></button>`).join('')}
+    ${swap && swap.from.date === list[0].date ? `<p class="small">${t`Rechnerisch danach: Salinität ${val('sal', swap.from.value)} → <b>${val('sal', swap.value)}</b>`}</p>` : ''}
     ${results.length ? `<p class="small muted">${next.length ? `${t`Nächste Messung:`} ${next.join(' ')}` : t`Die nächste Messung zeigt, was es gebracht hat.`}</p>` : ''}</div>`;
 }
 
@@ -770,7 +777,8 @@ function paramItem(p, list, s, day) {
   const need = c && (s.system === 'none' ? t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag` : t`${fmt(c.need)} ml/Tag`);
   return item(p, title, sub, need ? `<b>${need}</b><span class="small muted">${useName(s)}</span>` : '', `
     <p class="row"><span>${t`Gemessen`} <b>${val(p, b.last.value)} ${unit}</b> <span class="muted small">${ago(b.last.date)}</span></span><span>${t`Wunsch ${val(p, b.target)}`}</span></p>
-    ${b.pending > 0 ? `<p class="small muted">${t`Seither ${fmt(b.pending)} ml gegeben, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>` : ''}
+    ${b.pending > 0 ? `<p class="small muted">${t`Seither ${fmt(b.pending)} ml gegeben, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>`
+    : b.diluted ? `<p class="small muted">${t`Seither mit Osmosewasser verdünnt, geschätzt jetzt ${fmt(b.now, p === 'kh' ? 2 : 0)} ${unit}.`}</p>` : ''}
     ${action}
     ${c ? consumptionBlock(p, c, s) : `<p class="small muted">${s.system !== 'none' && C.doseOn(list, p, day) === null ? t`Für den Verbrauch fehlt die Pumpendosis. Trage 0 ein, wenn du nichts dosierst.` : `${t`Der Verbrauch erscheint nach der zweiten Messung.`}${changedNote(list)}`}</p>`}`, { cls: p, alert: c ? consumptionAlerts(p, c, s) : '' });
 }
@@ -785,13 +793,14 @@ function consumptionBlock(p, c, s) {
   return `<p class="row"><span>${useName(s)}</span><span>${s.system === 'none' ? `<b>${t`${fine(p, Math.max(0, -c.drift))} ${unit} pro Tag`}</b> <span class="muted small">±${fine(p, c.tol)}</span>`
     : `<b>${t`${fmt(c.need)} ml/Tag`}</b> <span class="muted small">±${fmt(c.err)}</span>`}</span></p>
     ${over && -c.total > c.err * c.days ? `<div class="note">${t`${D.BASE_NAMES[s.base]} liefert mehr, als dein Becken verbraucht. ${DOSED[p].name} steigt auch ohne Dosierung um ${fine(p, c.drift)} ${unit} pro Tag.`}</div>` : ''}
-    ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.date >= c.prev.date && e.date < c.last.date)
+    ${store.entries.some((e) => e.type === 'n' && e.data.kind === 'ww' && e.data.water !== 'ro' && e.date >= c.prev.date && e.date < c.last.date)
     ? `<div class="note">${t`Zwischen den Messungen gab es einen Wasserwechsel. Er ist nicht eingerechnet und kann den Verbrauch verfälschen.`}</div>` : ''}
     <details data-key="calc-${p}"><summary>${t`Rechenweg`}</summary><table class="calc">
       <tr><td>${t`${dateLong(c.prev.date)} bis ${dateLong(c.last.date)}`}</td><td>${c.days} ${c.days === 1 ? t`Tag` : t`Tage`}</td></tr>
       <tr><td>${t`Pumpe`}</td><td>${fmt(c.pump)} ml</td></tr>
       <tr><td>${t`+ Einzelgaben`}</td><td>${fmt(c.extra)} ml</td></tr>
       <tr><td>${t`− Änderung ${signed(c.change, 2)} ${unit} × ${fmt(c.mpe, 2)} ml`}</td><td>${signed(-c.change * c.mpe)} ml</td></tr>
+      ${c.loss ? `<tr><td>${t`− Verdünnung durch Osmosewasser ${fmt(c.loss, 2)} ${unit} × ${fmt(c.mpe, 2)} ml`}</td><td>${signed(-c.loss * c.mpe)} ml</td></tr>` : ''}
       <tr><td><b>${t`Verbrauch gesamt`}</b></td><td><b>${fmt(c.total)} ml</b></td></tr></table></details>`;
 }
 
@@ -824,9 +833,10 @@ function saltItem(list, s, day) {
   const last = C.measurements(list, 'sal').at(-1);
   const rise = C.saltRise(list, s, day, last?.value || undefined);
   if (!rise || rise.liters < 0.05) return '';
-  const state = last ? R.rating('sal', last.value, s) : 0;
+  const calc = C.diluted(list, 'sal', s, day);
+  const state = last ? R.rating('sal', calc?.value ?? last.value, s) : 0;
   const liters = fmt(rise.liters, rise.liters < 10 ? 1 : 0);
-  const now = last ? t`Zuletzt gemessen: ${val('sal', last.value)} PSU, ${ago(last.date)}.` : t`Noch nicht gemessen, gerechnet mit 35 PSU.`;
+  const now = last ? `${t`Zuletzt gemessen: ${val('sal', last.value)} PSU, ${ago(last.date)}.`}${calc ? ` ${t`Nach dem Tausch gegen Osmosewasser rechnerisch ${val('sal', calc.value)} PSU.`}` : ''}` : t`Noch nicht gemessen, gerechnet mit 35 PSU.`;
   return item('saltrise', `<b>${t`Salinität durch Dosierung`}</b>`, state < 0 ? t`Vorerst nichts tauschen` : t`jede Woche gegen Osmosewasser tauschen`, state < 0 ? '' : `<b>${t`${liters} l`}</b>`, `
     <p class="row"><span>${t`Anstieg`}</span><b>${t`etwa ${signed(rise.perMonth, 2)} PSU im Monat`}</b></p>
     ${state < 0 ? `<div class="note">${t`<b>Vorerst nichts tauschen.</b> Die Salinität liegt unter deinem Bereich und steigt durch die Dosierung langsam an.`}</div>`
@@ -836,7 +846,7 @@ function saltItem(list, s, day) {
 }
 
 const doseName = (p) => (p === 'both' ? 'KH + Ca' : DOSED[p].name);
-const eventName = (e) => ({ ww: t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
+const eventName = (e) => ({ ww: e.data.water === 'ro' ? t`Gegen Osmosewasser getauscht` : t`Wasserwechsel`, set: t`Versorgung umgestellt` })[e.data.kind];
 const entryTitle = (e) => (e.type === 'i' ? icpTitle(e) : e.type === 'l' ? t`${esc(L.lampNames(e.data).join(', '))} eingestellt` : e.type === 'n' ? (eventName(e) ? `${eventName(e)}${e.data.text ? `: ${esc(e.data.text)}` : ''}` : esc(e.data.text))
   : e.type === 'm' ? t`${R.info(e.param).name} gemessen` : e.type === 'x' ? t`${doseName(e.param)}-Einzelgabe`
   : `${t`Pumpendosis`}${e.param === 'both' ? '' : ` ${DOSED[e.param].name}`}`);
@@ -1040,6 +1050,7 @@ function openSheet(title, body, submit) {
     else sheet.close();
   };
   loadPhotos(sheet);
+  waterOutput();
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -1246,7 +1257,7 @@ function openAdjust(date, done = '') {
     <div class="items">
       ${item('adj-x', t`Einmal zugegeben`, extra.map(([p]) => brand(p === 'both' ? 'kh' : p)).join(', '), '', extra.map(([p, ml]) => `${stepper(solution(p), `x:${p}`, '', 5, 'ml')}<output class="calcline small" data-lift="${p}"></output>${suggest(`x:${p}`, ml, 'ml')}`).join(''))}
       ${pumps.length ? item('adj-d', t`Pumpe umgestellt`, pumps.every(([, dose]) => dose) ? t`bisher ${pumps.map(([, dose]) => dose).join(' / ')} ml/Tag` : t`neue Tagesdosis`, '', pumps.map(([p, dose, next]) => `${stepper(p === 'both' && s.system === 'duo' ? t`Pumpendosis je Lösung` : t`Pumpendosis ${solution(p)}`, `d:${p}`, dose, 0.5, t`ml/Tag`)}${suggest(`d:${p}`, next, t`ml/Tag`)}`).join('')) : ''}
-      ${item('adj-ww', t`Wasser gewechselt`, t`Menge in Litern`, '', `${field(t`Menge`, 'liters', '', t`Liter`)}<p class="muted small">${t`Steht im Logbuch, geht aber nicht in den Verbrauch ein.`}</p>`)}
+      ${item('adj-ww', t`Wasser gewechselt`, t`Menge in Litern`, '', waterFields())}
       ${item('adj-n', t`Etwas anderes`, t`zum Beispiel Adsorber oder Futter`, '', `<label class="field"><span>${t`Notiz`}</span><textarea name="text" rows="3" maxlength="500"></textarea></label>`)}
     </div>
     <button class="btn">${t`Anpassung speichern`}</button><button type="button" class="btn soft" data-act="close">${t`Nichts angepasst`}</button>`, (f) => {
@@ -1271,7 +1282,8 @@ function openAdjust(date, done = '') {
     const raw = f.elements.liters.value.trim();
     const liters = C.parseNumber(raw);
     if (raw && !(liters > 0)) return wrong('liters', t`Bitte die gewechselte Menge in Litern eingeben.`);
-    if (raw) items.push({ type: 'n', param: 'doc', date: d, value: liters, data: { kind: 'ww', text: '' } });
+    if (raw && tooMuch(f, liters)) return wrong('liters', TOO_MUCH);
+    if (raw) items.push({ type: 'n', param: 'doc', date: d, value: liters, data: { kind: 'ww', text: '', water: f.elements.water.value } });
     if (text) items.push({ type: 'n', param: 'doc', date: d, value: 0, data: { kind: 'note', text } });
     if (!items.length) return t`Noch nichts eingetragen. Tippe auf eine Zeile oder auf „Nichts angepasst“.`;
     return change(items, [], t`Anpassung gespeichert`) ? '' : FAIL;
@@ -1397,17 +1409,39 @@ const BAD_DATE = t`Bitte ein gültiges Datum bis heute wählen.`;
 const deleteBtn = (id, label) => `<button type="button" class="btn danger" data-act="delete" data-id="${esc(id)}">${label}</button>`;
 const options = (items, active) => items.map(([v, l]) => `<option value="${v}"${v === active ? ' selected' : ''}>${l}</option>`).join('');
 
+/** Menge und Art des neuen Wassers. Osmosewasser lässt sich ausrechnen, der Gehalt von Salzwasser ist nicht bekannt. */
+const waterFields = (e) => `${field(t`Menge`, 'liters', e?.value ? input(e.value) : '', t`Liter`)}
+  <label class="field"><span>${t`Ersetzt durch`}</span><select name="water">${options([['', t`Salzwasser`], ['ro', t`Osmosewasser`]], e?.data.water ?? '')}</select></label>
+  <output class="small muted" data-water="${esc(e?.id ?? '')}"></output>`;
+const TOO_MUCH = t`Das ist mehr Wasser, als im Becken ist.`;
+const tooMuch = (f, liters) => f.elements.water.value === 'ro' && liters >= store.settings.volume;
+function waterOutput() {
+  const out = $('[data-water]', sheet);
+  if (!out) return;
+  const f = $('form', sheet);
+  const s = store.settings;
+  const liters = C.parseNumber(f.elements.liters.value);
+  if (f.elements.water.value !== 'ro') { out.textContent = t`Steht im Logbuch, geht aber nicht in den Verbrauch ein.`; return; }
+  if (!(liters > 0) || tooMuch(f, liters)) { out.textContent = t`AquaCalc rechnet aus, wie weit die Salinität dadurch sinkt.`; return; }
+  const date = readDate(f) ?? C.today();
+  const list = store.entries.filter((e) => e.id !== out.dataset.water);
+  const before = C.diluted(list, 'sal', s, date)?.value ?? C.measurements(list, 'sal').findLast((e) => e.date <= date)?.value;
+  const part = liters / s.volume;
+  out.innerHTML = `${before ? `${t`Salinität rechnerisch ${val('sal', before)} → <b>${val('sal', before * (1 - part))} PSU</b>.`} ` : ''}${t`KH, Calcium und Magnesium sinken dabei um etwa ${fmt(part * 100)} %. Das rechnet AquaCalc mit.`}`;
+}
+
 // Ereignis: Wasserwechsel oder Notiz
 const eventFields = (e) => `<label class="field"><span>${t`Art`}</span><select name="kind">${options([['ww', t`Wasserwechsel`], ['note', t`Notiz`], ...(store.settings.base || e?.data.kind === 'set' ? [['set', t`Kalkreaktor oder Kalkwasser umgestellt`]] : [])], e?.data.kind ?? 'ww')}</select></label>
-  <div class="only-ww">${field(t`Menge`, 'liters', e?.value ? input(e.value) : '', t`Liter`)}</div>
+  <div class="only-ww">${waterFields(e)}</div>
   <label class="field"><span>${t`Notiz`}</span><textarea name="text" rows="3" maxlength="500">${esc(e?.data.text ?? '')}</textarea></label>`;
 function readEvent(f, date) {
   const kind = f.elements.kind.value;
   const text = f.elements.text.value.trim();
   const liters = kind === 'ww' ? C.parseNumber(f.elements.liters.value) : 0;
   if (kind === 'ww' && !(liters > 0)) return t`Bitte die gewechselte Menge in Litern eingeben.`;
+  if (kind === 'ww' && tooMuch(f, liters)) return TOO_MUCH;
   if (kind === 'note' && !text) return t`Bitte eine Notiz eingeben.`;
-  return { type: 'n', param: 'doc', date, value: liters, data: { kind, text } };
+  return { type: 'n', param: 'doc', date, value: liters, data: { kind, text, ...(kind === 'ww' && { water: f.elements.water.value }) } };
 }
 
 function openTask(id) {
@@ -2819,6 +2853,7 @@ const lifted = (p, ml) => (p === 'both' ? `${lifts('kh', ml)}, ${lifts('ca', ml)
 function effect() {
   showReadings();
   reactorOutput();
+  waterOutput();
   sheet.querySelectorAll('[data-lift]').forEach((out) => {
     const ml = C.parseNumber($('form', sheet).elements[`x:${out.dataset.lift}`].value);
     out.textContent = ml > 0 ? t`Hebt ${lifted(out.dataset.lift, ml)}.` : '';
